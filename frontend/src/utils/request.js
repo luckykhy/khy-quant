@@ -1,12 +1,20 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElLoading, ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import { getFriendlyErrorMessage } from './errorMessage'
 
-// 动态获取API基础URL - 在运行时计算,不在构建时
+// Detect Capacitor native app environment
+function isCapacitorNative() {
+  return typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()
+}
+
 function getBaseURL() {
-  // 🔥 修复：开发环境和生产环境都使用相对路径 /api
-  // 开发环境：由Vite代理转发到 http://localhost:3000
-  // 生产环境：前后端在同一域名下
+  // Capacitor native app: connect to hosted backend (cannot run Express on mobile)
+  if (isCapacitorNative()) {
+    const serverUrl = localStorage.getItem('khy_backend_url') || 'https://khyquant.top'
+    return `${serverUrl}/api`
+  }
+  // Web / Electron: use relative path (proxied by Vite dev server or Nginx)
   return '/api'
 }
 
@@ -19,9 +27,34 @@ const request = axios.create({
   }
 })
 
+let pendingCount = 0
+let loadingInstance = null
+
+function startGlobalLoading(config) {
+  if (config?.silentLoading) return
+  pendingCount += 1
+  if (pendingCount === 1) {
+    loadingInstance = ElLoading.service({
+      lock: true,
+      text: '加载中...',
+      background: 'rgba(255, 255, 255, 0.45)'
+    })
+  }
+}
+
+function stopGlobalLoading(config) {
+  if (config?.silentLoading) return
+  pendingCount = Math.max(0, pendingCount - 1)
+  if (pendingCount === 0 && loadingInstance) {
+    loadingInstance.close()
+    loadingInstance = null
+  }
+}
+
 // 请求拦截器
 request.interceptors.request.use(
   (config) => {
+    startGlobalLoading(config)
     // 从pinia store获取token
     const userStore = useUserStore()
     const token = userStore.token
@@ -33,6 +66,7 @@ request.interceptors.request.use(
     return config
   },
   (error) => {
+    stopGlobalLoading(error?.config)
     console.error('请求拦截器错误:', error)
     return Promise.reject(error)
   }
@@ -41,10 +75,12 @@ request.interceptors.request.use(
 // 响应拦截器
 request.interceptors.response.use(
   (response) => {
+    stopGlobalLoading(response?.config)
     // 直接返回响应数据
     return response.data
   },
   (error) => {
+    stopGlobalLoading(error?.config)
     console.error('响应拦截器错误:', error)
     
     // 处理不同的错误状态码
@@ -72,14 +108,14 @@ request.interceptors.response.use(
           ElMessage.error('服务器内部错误')
           break
         default:
-          ElMessage.error(data?.message || '请求失败')
+          ElMessage.error(data?.message || getFriendlyErrorMessage(error, '请求失败'))
       }
     } else if (error.request) {
       // 网络错误
-      ElMessage.error('网络连接失败，请检查网络')
+      ElMessage.error(getFriendlyErrorMessage(error, '网络连接失败，请检查网络'))
     } else {
       // 其他错误
-      ElMessage.error('请求配置错误')
+      ElMessage.error(getFriendlyErrorMessage(error, '请求配置错误'))
     }
     
     return Promise.reject(error)

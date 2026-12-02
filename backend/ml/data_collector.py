@@ -1,140 +1,165 @@
-"""
-数据收集器 - 从系统中收集训练数据
-"""
+"""Data collector for ML training data."""
 
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-import sys
+from __future__ import annotations
+
 import os
+import sys
+from datetime import datetime
+from typing import Dict, List
 
-# 添加父目录到路径
+import numpy as np
+import pandas as pd
+
+# Add parent directory to path for compatibility with existing scripts.
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+
 class DataCollector:
-    """数据收集器"""
-    
-    def __init__(self, db_config=None):
-        """初始化"""
+    """Collects historical market data or generates fallback synthetic data."""
+
+    def __init__(self, db_config: Dict[str, str] | None = None) -> None:
         self.db_config = db_config or self._get_default_db_config()
-        
-    def _get_default_db_config(self):
-        """获取默认数据库配置"""
+
+    def _get_default_db_config(self) -> Dict[str, str]:
         return {
-            'host': 'localhost',
-            'port': 5432,
-            'database': 'khy_quant',
-            'user': 'postgres',
-            'password': 'postgres'
+            "host": "localhost",
+            "port": 5432,
+            "database": "khy_quant",
+            "user": "postgres",
+            "password": "postgres",
         }
-    
-    def collect_historical_data(self, days=365):
-        """
-        收集历史数据
-        
-        Args:
-            days: 收集多少天的历史数据
-            
-        Returns:
-            DataFrame: 包含特征和标签的数据
-        """
-        print(f"📊 开始收集最近 {days} 天的历史数据...")
-        
-        # 这里模拟数据收集，实际应该从数据库读取
-        # 你需要根据实际情况修改这部分代码
-        
+
+    def collect_historical_data(self, days: int = 365) -> pd.DataFrame:
+        """Collect historical data for model training."""
+        print(f"[DataCollector] collecting recent {days} days of data...")
+
+        # Placeholder: use synthetic generation in this repository build.
         data = self._generate_sample_data(days)
-        
-        print(f"✅ 成功收集 {len(data)} 条数据")
+
+        print(f"[DataCollector] collected rows={len(data)}")
         return data
-    
-    def _generate_sample_data(self, days):
-        """
-        生成示例数据（用于演示）
-        实际使用时应该从数据库读取真实数据
-        """
-        np.random.seed(42)
-        
-        # 生成日期范围
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=days)
-        dates = pd.date_range(start=start_date, end=end_date, freq='D')
-        
-        # 生成股票代码列表
-        stock_codes = [f'sh{600000+i:06d}' for i in range(100)]
-        
-        data_list = []
-        
-        for date in dates:
-            for stock_code in stock_codes:
-                # 生成随机特征
-                record = {
-                    'date': date,
-                    'stock_code': stock_code,
-                    
-                    # 价格数据
-                    'open': np.random.uniform(10, 100),
-                    'high': np.random.uniform(10, 100),
-                    'low': np.random.uniform(10, 100),
-                    'close': np.random.uniform(10, 100),
-                    'volume': np.random.uniform(1000000, 100000000),
-                    
-                    # 技术指标
-                    'ma5': np.random.uniform(10, 100),
-                    'ma10': np.random.uniform(10, 100),
-                    'ma20': np.random.uniform(10, 100),
-                    'ma60': np.random.uniform(10, 100),
-                    'macd': np.random.uniform(-5, 5),
-                    'macd_signal': np.random.uniform(-5, 5),
-                    'macd_hist': np.random.uniform(-2, 2),
-                    'rsi': np.random.uniform(0, 100),
-                    'kdj_k': np.random.uniform(0, 100),
-                    'kdj_d': np.random.uniform(0, 100),
-                    'kdj_j': np.random.uniform(0, 100),
-                    
-                    # 基本面数据
-                    'pe_ratio': np.random.uniform(5, 50),
-                    'pb_ratio': np.random.uniform(0.5, 10),
-                    'roe': np.random.uniform(0, 30),
-                    
-                    # 标签（未来5天涨跌）
-                    'label_5d': np.random.choice([0, 1], p=[0.5, 0.5]),  # 0=跌，1=涨
-                    'label_10d': np.random.choice([0, 1], p=[0.5, 0.5]),
-                    'return_5d': np.random.uniform(-10, 10),  # 未来5天收益率
+
+    def _generate_sample_data(self, days: int) -> pd.DataFrame:
+        """Generate coherent synthetic OHLCV and indicators for offline training."""
+        rng = np.random.default_rng(42)
+
+        end_date = pd.Timestamp(datetime.now().date())
+        dates = pd.bdate_range(end=end_date, periods=max(days, 90))
+        stock_codes = [f"sh{600000 + i:06d}" for i in range(100)]
+
+        all_frames: List[pd.DataFrame] = []
+
+        for code in stock_codes:
+            n = len(dates)
+            base_price = rng.uniform(10, 120)
+
+            overnight = rng.normal(0.0, 0.008, n)
+            intraday = rng.normal(0.0005, 0.02, n)
+
+            close = np.zeros(n)
+            open_ = np.zeros(n)
+            high = np.zeros(n)
+            low = np.zeros(n)
+            volume = np.zeros(n)
+
+            close_prev = base_price
+            for i in range(n):
+                open_i = max(1.0, close_prev * (1.0 + overnight[i]))
+                close_i = max(1.0, open_i * (1.0 + intraday[i]))
+                wick_up = abs(rng.normal(0.01, 0.01))
+                wick_down = abs(rng.normal(0.01, 0.01))
+                high_i = max(open_i, close_i) * (1.0 + wick_up)
+                low_i = min(open_i, close_i) * (1.0 - wick_down)
+                vol_i = max(100000.0, rng.lognormal(mean=15.0, sigma=0.55))
+
+                open_[i] = open_i
+                close[i] = close_i
+                high[i] = max(high_i, open_i, close_i)
+                low[i] = min(low_i, open_i, close_i)
+                volume[i] = vol_i
+
+                close_prev = close_i
+
+            df = pd.DataFrame(
+                {
+                    "date": dates,
+                    "stock_code": code,
+                    "open": open_,
+                    "high": high,
+                    "low": low,
+                    "close": close,
+                    "volume": volume,
                 }
-                
-                data_list.append(record)
-        
-        df = pd.DataFrame(data_list)
-        return df
-    
-    def save_data(self, data, filepath):
-        """保存数据到文件"""
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+            )
+
+            df["amount"] = df["close"] * df["volume"]
+            df["ma5"] = df["close"].rolling(5, min_periods=1).mean()
+            df["ma10"] = df["close"].rolling(10, min_periods=1).mean()
+            df["ma20"] = df["close"].rolling(20, min_periods=1).mean()
+            df["ma60"] = df["close"].rolling(60, min_periods=1).mean()
+
+            ema12 = df["close"].ewm(span=12, adjust=False).mean()
+            ema26 = df["close"].ewm(span=26, adjust=False).mean()
+            macd_line = ema12 - ema26
+            macd_signal = macd_line.ewm(span=9, adjust=False).mean()
+            df["macd"] = macd_line
+            df["macd_signal"] = macd_signal
+            df["macd_hist"] = macd_line - macd_signal
+
+            delta = df["close"].diff()
+            gain = delta.clip(lower=0).rolling(14, min_periods=2).mean()
+            loss = (-delta.clip(upper=0)).rolling(14, min_periods=2).mean()
+            rs = gain / loss.replace(0, np.nan)
+            df["rsi"] = 100 - (100 / (1 + rs))
+            df["rsi"] = df["rsi"].fillna(50)
+
+            low14 = df["low"].rolling(9, min_periods=1).min()
+            high14 = df["high"].rolling(9, min_periods=1).max()
+            rsv = (df["close"] - low14) / (high14 - low14).replace(0, np.nan) * 100
+            df["kdj_k"] = rsv.ewm(alpha=1 / 3, adjust=False).mean().fillna(50)
+            df["kdj_d"] = df["kdj_k"].ewm(alpha=1 / 3, adjust=False).mean().fillna(50)
+            df["kdj_j"] = 3 * df["kdj_k"] - 2 * df["kdj_d"]
+
+            # Synthetic valuation factors with slight relationship to trend/volatility.
+            trend = df["close"].pct_change(20).fillna(0)
+            vol = df["close"].pct_change().rolling(20, min_periods=2).std().fillna(0)
+            df["pe_ratio"] = (15 + trend * 30 + rng.normal(0, 4, n)).clip(2, 80)
+            df["pb_ratio"] = (2 + trend * 4 + rng.normal(0, 0.8, n)).clip(0.2, 20)
+            df["roe"] = (10 + trend * 15 - vol * 120 + rng.normal(0, 2.5, n)).clip(-10, 45)
+
+            future_close_5 = df["close"].shift(-5)
+            ret_5d = (future_close_5 - df["close"]) / df["close"]
+            future_close_10 = df["close"].shift(-10)
+            ret_10d = (future_close_10 - df["close"]) / df["close"]
+
+            df["return_5d"] = (ret_5d * 100).fillna(0)
+            df["label_5d"] = (ret_5d > 0).astype(int)
+            df["label_10d"] = (ret_10d > 0).astype(int)
+
+            all_frames.append(df)
+
+        out = pd.concat(all_frames, ignore_index=True)
+        out = out.sort_values(["stock_code", "date"]).reset_index(drop=True)
+        return out
+
+    def save_data(self, data: pd.DataFrame, filepath: str | os.PathLike[str]) -> None:
+        os.makedirs(os.path.dirname(str(filepath)), exist_ok=True)
         data.to_csv(filepath, index=False)
-        print(f"💾 数据已保存到: {filepath}")
-    
-    def load_data(self, filepath):
-        """从文件加载数据"""
+        print(f"[DataCollector] data saved to: {filepath}")
+
+    def load_data(self, filepath: str | os.PathLike[str]) -> pd.DataFrame:
         if not os.path.exists(filepath):
-            raise FileNotFoundError(f"数据文件不存在: {filepath}")
-        
+            raise FileNotFoundError(f"data file not found: {filepath}")
         data = pd.read_csv(filepath)
-        print(f"📂 已加载数据: {len(data)} 条记录")
+        print(f"[DataCollector] loaded rows={len(data)}")
         return data
 
 
-if __name__ == '__main__':
-    # 测试数据收集
+if __name__ == "__main__":
     collector = DataCollector()
-    
-    # 收集数据
     data = collector.collect_historical_data(days=365)
-    
-    # 保存数据
-    collector.save_data(data, './data/training_data.csv')
-    
-    print("\n✅ 数据收集完成！")
-    print(f"数据形状: {data.shape}")
-    print(f"\n前5条数据:")
+    collector.save_data(data, "./data/training_data.csv")
+
+    print("\n[DataCollector] complete")
+    print(f"shape={data.shape}")
     print(data.head())

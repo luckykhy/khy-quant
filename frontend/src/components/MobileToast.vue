@@ -125,7 +125,7 @@ defineExpose({
   max-width: 90vw;
   background: rgba(0, 0, 0, 0.9);
   backdrop-filter: blur(10px);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   padding: 20px;
   display: flex;
   align-items: flex-start;

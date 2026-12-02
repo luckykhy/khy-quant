@@ -48,15 +48,22 @@ export default defineConfig({
       }
     }
   },
-  // 🔧 修复：确保正确的构建配置
   build: {
     outDir: 'dist',
     assetsDir: 'assets',
     sourcemap: false,
     minify: 'terser',
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html')
+      },
+      output: {
+        manualChunks: {
+          'vendor-vue': ['vue', 'vue-router', 'pinia'],
+          'vendor-element': ['element-plus'],
+          'vendor-charts': ['lightweight-charts']
+        }
       }
     }
   },

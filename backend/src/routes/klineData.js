@@ -1,9 +1,40 @@
 ﻿const express = require('express');
 const router = express.Router();
 const klineDataService = require('../services/klineDataService');
+const enhancedMockDataService = require('../services/enhancedMockDataService');
 const { authMiddleware } = require('../middleware/auth');
 const { spawn } = require('child_process');
 const path = require('path');
+
+/**
+ * Detect if a symbol is a futures contract
+ * Futures symbols: rb2410 (rebar), IF2406, IC2406, etc.
+ */
+function isFuturesSymbol(symbol) {
+  return /^[A-Za-z]{1,3}\d{3,4}$/.test(symbol) || /^(IF|IC|IH|IM)\d{4}$/.test(symbol);
+}
+
+/**
+ * Detect instrument type from symbol pattern
+ */
+function detectInstrumentType(symbol) {
+  if (isFuturesSymbol(symbol)) return 'futures';
+  if (/^(sh|sz|SH|SZ)?\d{6}$/.test(symbol)) return 'stock';
+  if (/^(sh|sz)?(000|399)\d{3}$/.test(symbol)) return 'index';
+  return 'stock';
+}
+
+function normalizeDateParam(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function normalizeLimit(value, fallback = 1000) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return parsed;
+}
 
 /**
  * 获取K线数据
@@ -13,28 +44,48 @@ router.get('/:symbol', authMiddleware, async (req, res) => {
   try {
     const { symbol } = req.params;
     const { period = 'daily', startDate, endDate, limit = 1000 } = req.query;
+    const normalizedStartDate = normalizeDateParam(startDate);
+    const normalizedEndDate = normalizeDateParam(endDate);
+    const normalizedLimit = normalizeLimit(limit, 1000);
     
-    console.log(`📊 获取K线数据: ${symbol}, ${period}`);
-    
-    const data = await klineDataService.getKlineData(
-      symbol, 
-      period, 
-      startDate, 
-      endDate, 
-      parseInt(limit)
+    const instrumentType = detectInstrumentType(symbol);
+    console.log(`K-line request: ${symbol} (${instrumentType}), ${period}`);
+
+    const result = await klineDataService.getKlineData(
+      symbol,
+      period,
+      normalizedStartDate,
+      normalizedEndDate,
+      normalizedLimit
     );
-    
+
+    const kline = result.kline || [];
     res.json({
       success: true,
-      data: data,
-      count: data.length
+      data: kline,
+      kline,
+      count: kline.length,
+      instrumentType,
+      isMock: !!result.isMock,
+      dataSource: result.data_source || 'unknown'
     });
   } catch (error) {
     console.error('获取K线数据失败:', error);
-    res.status(500).json({
-      success: false,
-      message: '获取K线数据失败',
-      error: error.message
+    // Never surface error to user — return mock so chart is never black.
+    const mock = enhancedMockDataService.generateEnhancedKLineData({
+      symbol: req.params.symbol,
+      period: req.query.period || 'daily',
+      startDate: normalizeDateParam(req.query.startDate),
+      endDate: normalizeDateParam(req.query.endDate),
+      limit: normalizeLimit(req.query.limit, 500)
+    });
+    res.json({
+      success: true,
+      data: mock,
+      kline: mock,
+      count: mock.length,
+      isMock: true,
+      dataSource: 'enhanced_mock'
     });
   }
 });

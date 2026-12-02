@@ -147,7 +147,7 @@ const features = ref([
   {
     icon: 'Connection',
     title: '多数据源',
-    description: '支持AData、AKShare、EFinance等多个数据源，确保数据准确性',
+    description: '支持AData、AKShare与增强模拟数据，确保稳定可用的数据供给',
     color: 'linear-gradient(135deg, #30cfd0 0%, #330867 100%)'
   }
 ])
@@ -239,8 +239,9 @@ const techStack = ref([
 
 /* 功能特性 */
 .features-section {
-  max-width: 1200px;
-  margin: 60px auto;
+  width: 100%;
+  margin-top: 60px;
+  margin-bottom: 60px;
   padding: 0 20px;
 }
 
@@ -268,7 +269,7 @@ const techStack = ref([
 
 .feature-card {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 30px;
   margin-bottom: 24px;
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);
@@ -307,8 +308,9 @@ const techStack = ref([
 
 /* 技术栈 */
 .tech-section {
-  max-width: 1200px;
-  margin: 60px auto;
+  width: 100%;
+  margin-top: 60px;
+  margin-bottom: 60px;
   padding: 0 20px;
 }
 
@@ -320,7 +322,7 @@ const techStack = ref([
 
 .tech-category {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 24px;
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);
 }
@@ -346,22 +348,24 @@ const techStack = ref([
 
 /* 系统信息 */
 .info-section {
-  max-width: 1200px;
-  margin: 60px auto;
+  width: 100%;
+  margin-top: 60px;
+  margin-bottom: 60px;
   padding: 0 20px;
 }
 
 :deep(.el-descriptions) {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);
 }
 
 /* 联系方式 */
 .contact-section {
-  max-width: 1200px;
-  margin: 60px auto;
+  width: 100%;
+  margin-top: 60px;
+  margin-bottom: 60px;
   padding: 0 20px;
 }
 
@@ -373,7 +377,7 @@ const techStack = ref([
 
 .contact-card {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 40px 24px;
   text-align: center;
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);

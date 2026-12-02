@@ -6,13 +6,14 @@
     </div>
     
     <!-- 右侧触发按钮 -->
-    <button 
+    <button
       class="position-trigger-btn"
       :class="{ 'active': isExpanded }"
       @click="togglePanel"
       @touchstart.prevent="togglePanel"
     >
-      <span class="vertical-text">持仓</span>
+      <span class="vertical-text">{{ activeTab === 'pending' ? '委托' : '持仓' }}</span>
+      <span v-if="pendingOrders.length > 0" class="pending-badge">{{ pendingOrders.length }}</span>
     </button>
 
     <!-- 底部持仓面板 -->
@@ -21,6 +22,18 @@
         <!-- 可滚动内容区域 -->
         <div class="panel-scroll-content">
           <div class="panel-content">
+            <!-- Tab switcher -->
+            <div class="panel-tabs">
+              <button class="tab-btn" :class="{ active: activeTab === 'positions' }" @click="activeTab = 'positions'">
+                持仓 ({{ positions.length }})
+              </button>
+              <button class="tab-btn" :class="{ active: activeTab === 'pending' }" @click="activeTab = 'pending'">
+                委托 ({{ pendingOrders.length }})
+              </button>
+            </div>
+
+            <!-- Positions tab -->
+            <template v-if="activeTab === 'positions'">
             <!-- 左侧：账户全景卡片 -->
             <div class="account-summary-card">
               <div class="summary-header">账户概览</div>
@@ -107,6 +120,52 @@
                 </div>
               </div>
             </div>
+            </template>
+
+            <!-- Pending orders tab -->
+            <template v-if="activeTab === 'pending'">
+            <div class="pending-orders-container">
+              <div class="pending-orders-cards">
+                <div
+                  v-for="order in pendingOrders"
+                  :key="order.id"
+                  class="pending-order-card"
+                >
+                  <button class="cancel-btn" @click.stop="cancelPendingOrder(order)">
+                    撤单
+                  </button>
+                  <div class="card-row row-1">
+                    <div class="symbol-info">
+                      <span class="symbol-code">{{ order.symbol }}</span>
+                    </div>
+                    <div class="order-type-tag" :class="order.side === 'buy' ? 'tag-buy' : 'tag-sell'">
+                      {{ order.side === 'buy' ? '买入' : '卖出' }}
+                    </div>
+                  </div>
+                  <div class="card-row row-2">
+                    <div class="cost-info">
+                      <span class="label">委托价</span>
+                      <span class="value">{{ Number(order.price).toFixed(2) }}</span>
+                    </div>
+                    <div class="quantity-info">
+                      <span class="label">数量</span>
+                      <span class="value">{{ order.quantity }}股</span>
+                    </div>
+                  </div>
+                  <div class="card-row row-3">
+                    <div class="order-time">
+                      {{ formatOrderTime(order.createdAt) }}
+                    </div>
+                    <div class="order-status pending-status">待成交</div>
+                  </div>
+                </div>
+
+                <div v-if="pendingOrders.length === 0" class="empty-positions">
+                  <span>暂无委托单</span>
+                </div>
+              </div>
+            </div>
+            </template>
           </div>
         </div>
       </div>
@@ -117,6 +176,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import request from '@/utils/request'
 
 // Props
 const props = defineProps({
@@ -140,6 +200,9 @@ const emit = defineEmits(['select-position', 'close-position'])
 // 响应式数据
 const isExpanded = ref(false)
 const selectedPositionId = ref(null)
+const activeTab = ref('positions')
+const pendingOrders = ref([])
+let pendingPollTimer = null
 
 // 切换面板展开/收起
 const togglePanel = (event) => {
@@ -264,6 +327,66 @@ const getProfitClass = (position) => {
 const formatMoney = (amount) => {
   return amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+
+// Load pending orders from backend
+const loadPendingOrders = async () => {
+  try {
+    const res = await request.get('/trading/pending')
+    if (res && res.data) {
+      pendingOrders.value = res.data
+    } else if (Array.isArray(res)) {
+      pendingOrders.value = res
+    }
+  } catch {
+    // silent - pending orders are optional
+  }
+}
+
+// Cancel a pending order
+const cancelPendingOrder = async (order) => {
+  try {
+    await ElMessageBox.confirm(
+      `Cancel pending ${order.side === 'buy' ? 'buy' : 'sell'} order for ${order.symbol}?`,
+      'Cancel Order',
+      { confirmButtonText: 'Confirm', cancelButtonText: 'Back', type: 'warning' }
+    )
+    await request.post(`/trading/cancel/${order.id}`)
+    ElMessage.success('Order cancelled')
+    loadPendingOrders()
+  } catch {
+    // user cancelled dialog
+  }
+}
+
+// Format order time
+const formatOrderTime = (dateStr) => {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  return `${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`
+}
+
+// Poll pending orders when expanded on pending tab
+watch([() => isExpanded.value, () => activeTab.value], ([expanded, tab]) => {
+  if (expanded && tab === 'pending') {
+    loadPendingOrders()
+    pendingPollTimer = setInterval(loadPendingOrders, 5000)
+  } else {
+    if (pendingPollTimer) { clearInterval(pendingPollTimer); pendingPollTimer = null }
+  }
+})
+
+// Also load on first expand
+watch(() => isExpanded.value, (val) => {
+  if (val) loadPendingOrders()
+}, { once: true })
+
+onMounted(() => {
+  loadPendingOrders()
+})
+
+onUnmounted(() => {
+  if (pendingPollTimer) clearInterval(pendingPollTimer)
+})
 
 // 监听持仓数据变化，添加高亮动画
 watch(() => props.positions, (newPositions, oldPositions) => {
@@ -725,6 +848,134 @@ watch(() => props.positions, (newPositions, oldPositions) => {
   height: 100%;
   color: #9ca3af;
   font-size: 14px;
+}
+
+/* Panel tabs */
+.panel-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+  padding-right: 8px;
+  border-right: 1px solid #e5e7eb;
+  margin-right: 4px;
+}
+
+.tab-btn {
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  cursor: pointer;
+  background: #f9fafb;
+  color: #6b7280;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.tab-btn.active {
+  background: #3b82f6;
+  color: white;
+  border-color: #3b82f6;
+}
+
+.tab-btn:hover:not(.active) {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+/* Pending badge on trigger button */
+.pending-badge {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #f59e0b;
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: horizontal-tb;
+}
+
+/* Pending orders */
+.pending-orders-container {
+  flex: 1;
+  overflow: visible;
+  min-width: 0;
+}
+
+.pending-orders-cards {
+  display: flex;
+  gap: 10px;
+  height: 100%;
+  padding: 2px;
+}
+
+.pending-order-card {
+  width: 220px;
+  flex-shrink: 0;
+  background: white;
+  border: 1px solid #fbbf24;
+  border-radius: 6px;
+  padding: 10px 12px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cancel-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 8px;
+  font-size: 10px;
+  background: #f59e0b;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.cancel-btn:hover {
+  background: #d97706;
+}
+
+.order-type-tag {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+}
+
+.tag-buy {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+}
+
+.tag-sell {
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+}
+
+.order-time {
+  font-size: 11px;
+  color: #9ca3af;
+  font-family: 'Consolas', monospace;
+}
+
+.pending-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f59e0b;
 }
 
 /* 滑动动画 */

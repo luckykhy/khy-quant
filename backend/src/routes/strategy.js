@@ -5,7 +5,7 @@ const { Strategy } = require('../models');
 const { authMiddleware } = require('../middleware/auth');
 const strategyEngine = require('../services/strategyEngine');
 const intelligentAdapter = require('../services/intelligentStrategyAdapter');
-const mockDataService = require('../services/mockDataService');
+const mockDataService = require('../services/marketDataService');
 const marketDataService = require('../services/marketDataService');
 const { Op } = Sequelize;
 

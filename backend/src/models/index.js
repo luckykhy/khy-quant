@@ -15,6 +15,9 @@ const KlineCache = require('./KlineCache');
 const Instrument = require('./Instrument');
 const KlineData = require('./KlineData');
 const UserFavorite = require('./UserFavorite');
+const BankTransfer = require('./BankTransfer');
+const Signal = require('./Signal');
+const ApiKey = require('./ApiKey');
 
 // 定义关联关系
 User.hasMany(Strategy, { foreignKey: 'user_id', as: 'strategies' });
@@ -59,6 +62,18 @@ UserLog.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 User.hasMany(Watchlist, { foreignKey: 'userId', as: 'watchlists' });
 Watchlist.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+// BankTransfer 关联关系
+User.hasMany(BankTransfer, { foreignKey: 'userId', as: 'bankTransfers' });
+BankTransfer.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+// Signal 关联关系
+User.hasMany(Signal, { foreignKey: 'user_id', as: 'signals' });
+Signal.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+// ApiKey 关联关系
+User.hasMany(ApiKey, { foreignKey: 'user_id', as: 'apiKeys' });
+ApiKey.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
 module.exports = {
   sequelize,
   User,
@@ -76,5 +91,8 @@ module.exports = {
   KlineCache,
   Instrument,
   KlineData,
-  UserFavorite
+  UserFavorite,
+  BankTransfer,
+  Signal,
+  ApiKey
 };

@@ -410,9 +410,28 @@ async function refreshQR() {
     }
   }, 1000)
 
-  // 演示轮询（实际项目中轮询后端确认扫码状态）
-  qrPollTimer = setInterval(() => {
-    // TODO: 调用 /api/auth/qr-status?token=xxx 检查是否已扫码
+  // 轮询后端扫码状态（后端未启用该能力时自动静默降级）
+  qrPollTimer = setInterval(async () => {
+    try {
+      const resp = await fetch(`/api/auth/qr-status?token=${encodeURIComponent(token)}`, {
+        method: 'GET'
+      })
+      if (!resp.ok) {
+        // 后端未实现二维码登录时直接保持演示模式
+        return
+      }
+      const data = await resp.json()
+      if (data?.success && data?.scanned && data?.token) {
+        clearInterval(qrTimer)
+        clearInterval(qrPollTimer)
+        userStore.setToken(data.token)
+        await userStore.fetchUserInfo()
+        ElMessage.success('扫码登录成功')
+        router.push('/dashboard')
+      }
+    } catch {
+      // 网络波动下保持静默，避免干扰登录页
+    }
   }, 2000)
 }
 
@@ -560,7 +579,7 @@ onUnmounted(() => {
   display: flex;
   gap: 4px;
   background: rgba(255,255,255,0.06);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 4px;
   margin-bottom: 24px;
 }
@@ -591,7 +610,7 @@ onUnmounted(() => {
   align-items: center;
   background: rgba(255,255,255,0.08);
   border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   margin-bottom: 14px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -631,7 +650,7 @@ onUnmounted(() => {
   width: 100%;
   padding: 13px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   color: #fff;
   font-size: 15px;
@@ -828,16 +847,22 @@ onUnmounted(() => {
 
 .qr-wrap {
   position: relative;
-  width: 188px;
-  height: 188px;
+  width: 196px;
+  min-height: 196px;
   margin: 0 auto 12px;
-  border-radius: 12px;
-  overflow: hidden;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  overflow: visible;
   background: #fff;
   box-shadow: 0 4px 24px rgba(0,0,0,0.3);
 }
 
-.qr-canvas { display: block; }
+.qr-canvas {
+  display: block;
+  width: 180px;
+  height: 180px;
+  min-height: 180px;
+}
 
 .qr-scan-line {
   position: absolute;
@@ -863,7 +888,7 @@ onUnmounted(() => {
   color: #fff;
   font-size: 13px;
   cursor: pointer;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   line-height: 1.8;
 }
 

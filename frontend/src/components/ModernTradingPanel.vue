@@ -370,6 +370,18 @@
         </template>
       </div>
 
+      <!-- Trading hours notice -->
+      <div v-if="tradingHoursNotice" class="trading-hours-notice">
+        <el-icon><Clock /></el-icon>
+        <span>{{ tradingHoursNotice }}</span>
+      </div>
+
+      <!-- Price limit warning -->
+      <div v-if="priceLimitWarning" class="price-limit-warning">
+        <el-icon><Warning /></el-icon>
+        <span>{{ priceLimitWarning }}</span>
+      </div>
+
       <!-- 风险提示 -->
       <div v-if="riskWarning" class="risk-warning">
         <el-icon><Warning /></el-icon>
@@ -384,9 +396,9 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { 
+import {
   Operation, Money, Box, Plus, Minus, Top, Bottom, Warning, Document, InfoFilled, TrendCharts,
-  VideoPlay, VideoPause
+  VideoPlay, VideoPause, Clock
 } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { tradeAPI } from '@/api/trade'
@@ -539,6 +551,45 @@ const canSubmit = computed(() => {
   return true
 })
 
+// Price limit check (±10% for stocks)
+const priceLimitWarning = computed(() => {
+  if (orderForm.value.orderType !== 'limit' || isFutures.value) return ''
+  if (!props.currentPrice || props.currentPrice <= 0) return ''
+  const price = orderForm.value.price
+  if (!price || price <= 0) return ''
+  const upperLimit = props.currentPrice * 1.10
+  const lowerLimit = props.currentPrice * 0.90
+  if (price > upperLimit) {
+    return `委托价 ¥${price.toFixed(2)} 超过涨停价 ¥${upperLimit.toFixed(2)} (当前价+10%)`
+  }
+  if (price < lowerLimit) {
+    return `委托价 ¥${price.toFixed(2)} 低于跌停价 ¥${lowerLimit.toFixed(2)} (当前价-10%)`
+  }
+  return ''
+})
+
+// Trading hours notice
+const tradingHoursNotice = computed(() => {
+  const now = new Date()
+  const h = now.getHours()
+  const m = now.getMinutes()
+  const day = now.getDay()
+  // Weekend
+  if (day === 0 || day === 6) {
+    return '当前为非交易日（周末），委托将在下一交易日生效'
+  }
+  const t = h * 60 + m
+  // A-share trading hours: 9:30-11:30, 13:00-15:00
+  const morning = (t >= 570 && t < 690)   // 9:30 - 11:30
+  const afternoon = (t >= 780 && t < 900)  // 13:00 - 15:00
+  if (!morning && !afternoon) {
+    if (t < 570) return '当前为盘前时段，交易将在 9:30 开盘后执行'
+    if (t >= 690 && t < 780) return '当前为午间休市时段 (11:30-13:00)'
+    if (t >= 900) return '今日交易已收盘 (15:00)，委托将在下一交易日生效'
+  }
+  return ''
+})
+
 // 风险提示
 const riskWarning = computed(() => {
   if (!hasEnoughFunds.value) {
@@ -601,9 +652,67 @@ const setQuickQuantity = (ratio) => {
   }
 }
 
+const validateOrderForm = (side) => {
+  if (!props.currentSymbol) {
+    ElMessage.warning('请选择交易标的')
+    return false
+  }
+
+  const quantity = Number(orderForm.value.quantity)
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    ElMessage.warning('请输入有效的下单数量')
+    return false
+  }
+
+  if (!isFutures.value && (!Number.isInteger(quantity) || quantity % 100 !== 0)) {
+    ElMessage.warning('股票数量必须为100的整数倍')
+    return false
+  }
+
+  const orderType = orderForm.value.orderType
+  if (orderType === 'limit') {
+    const limitPrice = Number(orderForm.value.price)
+    if (!Number.isFinite(limitPrice) || limitPrice <= 0) {
+      ElMessage.warning('请输入有效的委托价格')
+      return false
+    }
+    // Enforce ±10% price limit for stocks
+    if (!isFutures.value && props.currentPrice > 0) {
+      const upper = props.currentPrice * 1.10
+      const lower = props.currentPrice * 0.90
+      if (limitPrice > upper || limitPrice < lower) {
+        ElMessage.warning(`委托价格超出涨跌停限制 (${lower.toFixed(2)} - ${upper.toFixed(2)})`)
+        return false
+      }
+    }
+  }
+
+  if (orderType === 'strategy' && !orderForm.value.strategyId) {
+    ElMessage.warning('请选择策略后再提交策略单')
+    return false
+  }
+
+  if ((orderType === 'twap' || orderType === 'vwap') && (!algoParams.value.timeRange || algoParams.value.sliceCount < 2)) {
+    ElMessage.warning('算法单参数不完整，请检查时间范围和分片数量')
+    return false
+  }
+
+  if (!['buy', 'sell'].includes(side)) {
+    ElMessage.warning('无效的买卖方向')
+    return false
+  }
+
+  if (!hasEnoughFunds.value) {
+    ElMessage.warning('可用资金不足，无法下单')
+    return false
+  }
+
+  return true
+}
+
 // 提交订单
 const submitOrder = async (side) => {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || !validateOrderForm(side)) return
   
   submitting.value = true
   
@@ -946,19 +1055,22 @@ onUnmounted(() => {
   }
 })
 
-// 监听当前价格变化
+// Sync limit price to market price when it arrives or when price was zero
 watch(() => props.currentPrice, (newPrice) => {
-  if (newPrice && orderForm.value.orderType === 'limit' && orderForm.value.price === 0) {
-    orderForm.value.price = newPrice
+  if (newPrice && newPrice > 0) {
+    // Always fill when price was 0 or unset
+    if (orderForm.value.orderType === 'limit' && (!orderForm.value.price || orderForm.value.price <= 0)) {
+      orderForm.value.price = newPrice
+    }
+
+    // Update market depth simulation
+    marketDepth.value.bid1 = newPrice * 0.999
+    marketDepth.value.ask1 = newPrice * 1.001
+
+    // Price change simulation
+    priceChange.value = (Math.random() - 0.5) * 4
   }
-  
-  // 模拟市场深度
-  marketDepth.value.bid1 = newPrice * 0.999
-  marketDepth.value.ask1 = newPrice * 1.001
-  
-  // 模拟价格变化
-  priceChange.value = (Math.random() - 0.5) * 4
-})
+}, { immediate: true })
 
 // 监听标的变化
 watch(() => props.currentSymbol, () => {
@@ -979,9 +1091,13 @@ watch(() => orderForm.value.orderType, (newType) => {
   }
 })
 
-// 组件挂载时加载策略列表
+// 组件挂载时加载策略列表 and sync initial price
 onMounted(() => {
   loadAvailableStrategies()
+  // Pre-fill limit price from current market price
+  if (props.currentPrice && props.currentPrice > 0 && (!orderForm.value.price || orderForm.value.price <= 0)) {
+    orderForm.value.price = props.currentPrice
+  }
 })
 </script>
 
@@ -1391,6 +1507,34 @@ onMounted(() => {
   color: #f59e0b;
   font-size: 13px;
   margin-top: 16px;
+}
+
+/* Trading hours notice */
+.trading-hours-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 6px;
+  color: #60a5fa;
+  font-size: 12px;
+  margin-top: 12px;
+}
+
+/* Price limit warning */
+.price-limit-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 6px;
+  color: #f87171;
+  font-size: 12px;
+  margin-top: 8px;
 }
 
 /* 订单类型说明 */

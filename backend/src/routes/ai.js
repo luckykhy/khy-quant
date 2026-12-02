@@ -4,15 +4,30 @@ const { spawn } = require('child_process');
 const path = require('path');
 const stockAnalysisEngine = require('../services/stockAnalysisEngine');
 
-// AI对话接口
+// AI chat endpoint - accepts conversation history and agent results for context
 router.post('/chat', async (req, res) => {
   try {
-    const { stockCode, analysisContext, question, tokens, useLocalModel } = req.body;
+    const { stockCode, analysisContext, question, tokens, useLocalModel, conversationHistory, agentResults } = req.body;
+    const safeQuestion = typeof question === 'string' ? question.trim() : '';
+    const mergedContext = { ...(analysisContext || {}) };
+    const bareStockCode = /^(sh|sz)?\d{6}$/i.test(safeQuestion) ? safeQuestion : null;
+    const resolvedStockCode = stockCode || bareStockCode || null;
+
+    if (agentResults) {
+      mergedContext.agentResults = agentResults;
+    }
+
+    if (!safeQuestion) {
+      return res.status(400).json({
+        success: false,
+        message: '问题不能为空'
+      });
+    }
     
-    console.log('收到AI对话请求:', { stockCode, question, useLocalModel });
+    console.log('收到AI对话请求:', { stockCode: resolvedStockCode, question: safeQuestion, useLocalModel });
     
     // 快速响应问候语(不检查金融相关性)
-    const q = question.toLowerCase();
+    const q = safeQuestion.toLowerCase();
     if (q.includes('你好') || q.includes('您好') || q.includes('hello') || q.includes('hi')) {
       const greetings = [
         '你好!欢迎使用小K 👋\n\n我是您的专属量化分析助手,可以帮您:\n• 深度分析股票走势\n• 解读技术指标信号\n• 评估投资风险收益\n• 提供专业投资建议\n\n有什么想了解的股票吗?',
@@ -28,8 +43,26 @@ router.post('/chat', async (req, res) => {
       });
     }
     
-    // 检查问题是否与金融量化相关
-    if (!isFinanceRelated(question)) {
+    // Auto-detect bare stock code input and convert to a full analysis request
+    if (bareStockCode) {
+      try {
+        const result = await stockAnalysisEngine.chat(resolvedStockCode, mergedContext, safeQuestion);
+        return res.json({
+          success: true,
+          answer: result.answer,
+          model: '小K金融量化助手',
+          confidence: result.confidence,
+          source: result.source,
+          timestamp: result.timestamp
+        });
+      } catch (autoErr) {
+        console.error('Auto stock code analysis failed:', autoErr);
+        // Fall through to normal flow
+      }
+    }
+
+    // Check if question is finance-related
+    if (!isFinanceRelated(safeQuestion)) {
       return res.json({
         success: true,
         answer: '对不起,小K是专门做量化分析的哦~\n\n我可以帮您:\n• 分析股票技术指标\n• 解读市场行情\n• 提供投资建议\n• 评估投资风险\n• 解答量化交易问题\n\n请问您有什么金融量化方面的问题吗?',
@@ -40,7 +73,7 @@ router.post('/chat', async (req, res) => {
     
     // 使用小K金融量化助手(本地引擎)
     try {
-      const result = await stockAnalysisEngine.chat(stockCode, analysisContext, question);
+      const result = await stockAnalysisEngine.chat(resolvedStockCode, mergedContext, safeQuestion);
       return res.json({
         success: true,
         answer: result.answer,
@@ -56,7 +89,7 @@ router.post('/chat', async (req, res) => {
     // 如果有Token,尝试使用云端AI
     if (tokens && Object.values(tokens).some(t => t && t.trim())) {
       try {
-        const answer = await callCloudAI(stockCode, analysisContext, question, tokens);
+        const answer = await callCloudAI(resolvedStockCode, mergedContext, safeQuestion, tokens);
         return res.json({
           success: true,
           answer: answer,
@@ -69,7 +102,7 @@ router.post('/chat', async (req, res) => {
     }
     
     // 最后降级到预定义模式
-    const answer = generatePredefinedAnswer(question, analysisContext);
+    const answer = generatePredefinedAnswer(safeQuestion, mergedContext);
     res.json({
       success: true,
       answer: answer,
@@ -89,6 +122,11 @@ router.post('/chat', async (req, res) => {
 
 // 检查问题是否与金融量化相关
 function isFinanceRelated(question) {
+  // Detect stock code patterns
+  const trimmed = question.trim();
+  if (/^(sh|sz)?\d{6}$/i.test(trimmed)) return true;
+  if (/\b(sh|sz)?\d{6}\b/i.test(question)) return true;
+
   const q = question.toLowerCase();
   
   // 金融量化相关关键词
@@ -135,7 +173,21 @@ function isFinanceRelated(question) {
     return true;
   }
   
-  // 其他问题视为非金融相关
+  // Detect bare stock codes: 6-digit numbers, with optional sh/sz/SH/SZ prefix
+  // e.g. "000001", "600519", "sh000300", "sz002415"
+  if (/^(sh|sz|SH|SZ)?\d{6}$/.test(question.trim())) {
+    return true;
+  }
+  // Also detect stock codes embedded in a sentence
+  if (/(?:^|\s)(sh|sz|SH|SZ)?\d{6}(?:\s|$)/.test(question)) {
+    return true;
+  }
+  // Detect futures codes: rb2410, IF2406, etc.
+  if (/^[A-Za-z]{1,3}\d{3,4}$/.test(question.trim())) {
+    return true;
+  }
+
+  // All other questions are considered non-finance
   return false;
 }
 

@@ -10,6 +10,7 @@ class AKShareDataService {
   constructor() {
     this.cache = new Map();
     this.cacheTimeout = 300000; // 5分钟缓存
+    this.scriptTimeoutMs = parseInt(process.env.AKSHARE_SCRIPT_TIMEOUT_MS || '30000', 10);
     // Windows: 优先使用py (Python Launcher)
     this.pythonPath = require('../utils/pythonPath').findPython();
     this.scriptsDir = path.join(__dirname, '../../akshare_scripts');
@@ -209,6 +210,9 @@ requests>=2.25.0
       });
       
       pythonProcess.on('close', (code) => {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
         if (code !== 0) {
           console.error(`Python脚本执行失败，退出码: ${code}`);
           console.error(`错误信息: ${stderr}`);
@@ -229,11 +233,10 @@ requests>=2.25.0
         }
       });
       
-      // 设置超时
-      setTimeout(() => {
-        pythonProcess.kill();
-        reject(new Error('Python脚本执行超时'));
-      }, 30000); // 30秒超时
+      const timeoutId = setTimeout(() => {
+        try { pythonProcess.kill('SIGKILL'); } catch {}
+        reject(new Error(`Python脚本执行超时(${Math.round(this.scriptTimeoutMs / 1000)}s)`));
+      }, this.scriptTimeoutMs);
     });
   }
 

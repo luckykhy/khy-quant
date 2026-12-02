@@ -50,6 +50,7 @@
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { Loading, Refresh } from '@element-plus/icons-vue'
 import { createChart, ColorType } from 'lightweight-charts'
+import { itemToUnixSeconds } from '@/utils/tvTime'
 
 const props = defineProps({
   symbol: {
@@ -219,8 +220,17 @@ const fetchFromEastMoney = async (symbol) => {
 // 生成模拟数据
 const generateMockData = () => {
   const klineData = []
-  const basePrice = props.symbol.includes('300') ? 4200 : 
-                   props.symbol.includes('000001') ? 3200 : 12.45
+  const priceMap = {
+    'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+    'sz399001': 10800, '399001': 10800, 'sz399006': 2100, '399006': 2100,
+    'sh600519': 1680, '600519': 1680, 'sh600036': 38, '600036': 38,
+    'sz000001': 11, 'sz000858': 148, '000858': 148,
+    'sh600000': 7.8, '600000': 7.8, 'sh601318': 52, '601318': 52,
+    'sz002594': 280, '002594': 280, 'sz000002': 8.5, '000002': 8.5,
+    'rb_main': 3380, 'rb2510': 3380,
+  }
+  const clean = props.symbol ? props.symbol.replace(/^(sh|sz)/i, '') : ''
+  const basePrice = priceMap[props.symbol] || priceMap[clean] || 50
   let currentPrice = basePrice
   
   for (let i = 0; i < 60; i++) {
@@ -264,7 +274,7 @@ const calculateMA = (data, period) => {
         sum += data[i - j].close
       }
       ma.push({
-        time: data[i].time,
+        time: data[i].time || data[i].date || data[i].timestamp,
         value: sum / period
       })
     }
@@ -370,21 +380,32 @@ const updateChart = async () => {
 
   try {
     // 更新K线数据
-    candlestickSeries.value.setData(data.kline)
+    const candleData = data.kline.map(item => ({
+      time: itemToUnixSeconds(item),
+      open: item.open,
+      high: item.high,
+      low: item.low,
+      close: item.close
+    })).filter(d => !isNaN(d.time))
+    candlestickSeries.value.setData(candleData)
 
     // 更新成交量数据
     if (volumeSeries.value && showVolume.value) {
       const volumeData = data.kline.map(item => ({
-        time: item.time,
+        time: itemToUnixSeconds(item),
         value: item.volume,
         color: item.close >= item.open ? '#ef444480' : '#22c55e80'
-      }))
+      })).filter(d => !isNaN(d.time))
       volumeSeries.value.setData(volumeData)
     }
 
     // 更新均线数据
     if (maSeries.value && showMA.value && data.ma) {
-      maSeries.value.setData(data.ma)
+      const maData = data.ma.map(item => ({
+        time: itemToUnixSeconds(item),
+        value: item.value
+      })).filter(d => !isNaN(d.time) && !isNaN(d.value))
+      maSeries.value.setData(maData)
     }
 
     // 更新当前价格

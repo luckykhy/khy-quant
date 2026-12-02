@@ -316,7 +316,7 @@ router.get('/available', authMiddleware, async (req, res) => {
       getInstrumentsByType,
       getAllSectors,
       getAllMarkets
-    } = require('../../comprehensive-instruments');
+    } = require('../../scripts/comprehensive-instruments');
     
     let availableInstruments = getAllInstruments();
     

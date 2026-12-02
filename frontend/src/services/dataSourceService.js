@@ -32,8 +32,8 @@ const dataSourceState = reactive({
       status: 'connected',
       successRate: 90,
       statusClass: 'source-connected',
-      description: 'AData数据源 - 提供A股市场数据',
-      enabled: false
+      description: 'AData Python finance library — comprehensive A-share data',
+      enabled: true
     },
     {
       key: 'akshare',
@@ -48,10 +48,10 @@ const dataSourceState = reactive({
       key: 'efinance',
       name: 'EFinance',
       status: 'connected',
-      successRate: 92,
+      successRate: 90,
       statusClass: 'source-connected',
-      description: 'EFinance数据源 - 东方财富金融数据',
-      enabled: false
+      description: 'EFinance - Eastmoney data interface',
+      enabled: true
     },
     {
       key: 'mock',
@@ -172,15 +172,12 @@ class DataSourceService {
       const sourceMap = {
         'AKShare': 'akshare',
         'AData': 'adata',
-        'EFinance': 'efinance',
         '增强模拟数据': 'mock',
         '模拟数据': 'mock',
-        '东方财富': 'efinance',
-        '新浪财经': 'sina',
-        '腾讯财经': 'tencent',
-        '网易财经': 'netease',
-        'Yahoo Finance': 'yahoo',
-        'Alpha Vantage': 'alphavantage'
+        'enhanced_mock': 'mock',
+        'mock': 'mock',
+        'akshare': 'akshare',
+        'adata': 'adata'
       }
 
       const sourceKey = sourceMap[sourceData.source] || 'mock'

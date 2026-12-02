@@ -3,6 +3,7 @@ const router = express.Router();
 const { Backtest, Strategy } = require('../models');
 const { authMiddleware } = require('../middleware/auth');
 const axios = require('axios');
+const backtestEngine = require('../services/backtestEngine');
 
 // 创建回测任务
 router.post('/run', authMiddleware, async (req, res) => {
@@ -37,16 +38,43 @@ router.post('/run', authMiddleware, async (req, res) => {
       status: 'pending'
     });
 
-    // 异步调用AI服务执行回测（这里简化处理，实际应该使用消息队列）
-    // 暂时直接返回，实际应该在后台执行
+    // Run backtest asynchronously and update record
     res.status(201).json({
       success: true,
-      message: '回测任务已创建',
+      message: 'Backtest started',
       data: backtest
     });
 
-    // TODO: 调用AI服务执行回测
-    // 这里应该异步执行，避免阻塞响应
+    // Execute in background
+    (async () => {
+      try {
+        await backtest.update({ status: 'running' });
+        const result = await backtestEngine.run({
+          symbol: symbols[0],
+          startDate,
+          endDate,
+          initialCapital: initialCapital || 100000,
+          signalFn: strategy.code,
+          params: strategy.parameters || {}
+        });
+        await backtest.update({
+          status: 'completed',
+          finalCapital: result.finalCapital,
+          totalReturn: result.totalReturn,
+          annualizedReturn: result.annualizedReturn,
+          maxDrawdown: result.maxDrawdown,
+          totalTrades: result.totalTrades,
+          winningTrades: result.winningTrades,
+          losingTrades: result.losingTrades,
+          winRate: result.winRate,
+          trades: result.trades,
+          parameters: { ...strategy.parameters, sharpeRatio: result.sharpeRatio }
+        });
+      } catch (err) {
+        await backtest.update({ status: 'failed' }).catch(() => {});
+        console.error('Backtest execution failed:', err.message);
+      }
+    })();
   } catch (error) {
     console.error('创建回测任务错误:', error);
     res.status(500).json({

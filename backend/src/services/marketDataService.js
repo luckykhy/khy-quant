@@ -60,7 +60,14 @@ class MarketDataService {
    */
   async generateMockKLineData(symbol, days = 100) {
     const data = [];
-    let basePrice = 100;
+    const fallbackPrices = {
+      'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+      'sz399001': 10800, 'sz399006': 2100, 'sh600519': 1680, '600519': 1680,
+      'sh600036': 38, 'sz000001': 11, 'sz000858': 148, 'sh600000': 7.8,
+      'rb_main': 3380, 'rb2510': 3380,
+    };
+    const clean = symbol ? symbol.replace(/^(sh|sz)/i, '') : '';
+    let basePrice = fallbackPrices[symbol] || fallbackPrices[clean] || 50;
     const now = new Date();
     for (let i = days - 1; i >= 0; i--) {
       const date = new Date(now);

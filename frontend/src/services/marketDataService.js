@@ -246,7 +246,9 @@ function getDefaultSymbols(type) {
     ],
     futures: [
       { symbol: 'IF2403', name: '沪深300期货', basePrice: 4660 },
-      { symbol: 'IC2403', name: '中证500期货', basePrice: 5800 }
+      { symbol: 'IC2403', name: '中证500期货', basePrice: 5800 },
+      { symbol: 'rb_main', name: '螺纹钢主力', basePrice: 3380 },
+      { symbol: 'rb2510', name: '螺纹钢2510', basePrice: 3380 }
     ]
   }
   

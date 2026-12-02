@@ -1244,7 +1244,7 @@ function getDisplayStrategyName(result) {
   padding: 24px;
   background: linear-gradient(to bottom, #1a1a1a, #0a0a0a);
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
@@ -1276,7 +1276,7 @@ function getDisplayStrategyName(result) {
   padding: 16px 20px;
   background: #1a1a1a;
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border-left: 4px solid #00aaff;
 }
 
@@ -1309,7 +1309,7 @@ function getDisplayStrategyName(result) {
 .stat-card {
   background: #1a1a1a;
   padding: 24px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   border: 1px solid #333;
   text-align: center;
@@ -1352,7 +1352,7 @@ function getDisplayStrategyName(result) {
 /* 结果卡片 */
 .result-card {
   background: #1a1a1a;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1552,7 +1552,7 @@ function getDisplayStrategyName(result) {
   background: rgba(0, 170, 255, 0.2);
   color: #00aaff;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 12px;
   font-weight: 500;
   font-family: 'Consolas', 'Monaco', monospace;
@@ -1563,7 +1563,7 @@ function getDisplayStrategyName(result) {
   background: rgba(255, 255, 255, 0.1);
   color: #999;
   padding: 2px 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 11px;
   font-weight: 500;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1712,7 +1712,7 @@ function getDisplayStrategyName(result) {
 .mini-chart {
   height: 60px;
   background: #0a0a0a;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1724,7 +1724,7 @@ function getDisplayStrategyName(result) {
   text-align: center;
   padding: 80px 20px;
   background: #1a1a1a;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   border: 1px solid #333;
 }
@@ -1828,7 +1828,7 @@ function getDisplayStrategyName(result) {
 
 /* 加载状态 */
 .el-loading-mask {
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 /* 按钮样式 */
@@ -1839,13 +1839,13 @@ function getDisplayStrategyName(result) {
 
 /* 标签样式 */
 .el-tag {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
 }
 
 /* 详细结果弹窗样式 */
 .detail-dialog :deep(.el-dialog) {
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 
@@ -1996,7 +1996,7 @@ function getDisplayStrategyName(result) {
 }
 
 :deep(.el-tag) {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* 滚动条样式 */
@@ -2023,7 +2023,7 @@ function getDisplayStrategyName(result) {
   padding: 20px 16px;
   background: #0a0a0a;
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   transition: all 0.3s ease;
 }
 

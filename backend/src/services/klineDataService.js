@@ -1,161 +1,543 @@
-const KlineData = require('../models/KlineData');
+/**
+ * K-line Data Service — Data Source Priority
+ *
+ * Priority 1: AKShare
+ * Priority 2: AData
+ * Priority 3: Enhanced Mock Data
+ *
+ * Successful real data fetches are dual-written to PostgreSQL and SQLite.
+ */
 const { Op } = require('sequelize');
 const moment = require('moment');
+const cacheService = require('./cacheService');
+const sqliteBackupService = require('./sqliteBackupService');
+const networkDetector = require('./networkDetector');
+const enhancedMockDataService = require('./enhancedMockDataService');
+const logger = require('../utils/logger');
+
+// Lazy-load to avoid circular deps
+let KlineData = null;
+function getKlineModel() {
+  if (!KlineData) {
+    try { KlineData = require('../models/KlineData'); } catch { KlineData = null; }
+  }
+  return KlineData;
+}
+
+let akshareDataService = null;
+function getAkshare() {
+  if (!akshareDataService) {
+    try { akshareDataService = require('./akshareDataService'); } catch { akshareDataService = null; }
+  }
+  return akshareDataService;
+}
+
+let pythonDataSourceService = null;
+function getPythonDataSourceService() {
+  if (!pythonDataSourceService) {
+    try { pythonDataSourceService = require('./pythonDataSourceService'); } catch { pythonDataSourceService = null; }
+  }
+  return pythonDataSourceService;
+}
+
+/**
+ * Detect instrument type from symbol.
+ */
+function detectInstrumentType(symbol) {
+  if (!symbol) return 'stock';
+  const s = symbol.replace(/^(sh|sz|SH|SZ)/, '');
+  // Index: sh000001, 000300, 399001
+  if (/^(000|399)\d{3}$/.test(s)) return 'index';
+  // Futures: rb2410, IF2406, etc.
+  if (/^[A-Za-z]{1,3}\d{3,4}$/.test(s) || /^(IF|IC|IH|IM)\d{4}$/.test(s)) return 'futures';
+  return 'stock';
+}
 
 class KlineDataService {
+  constructor() {
+    // Initialize network detector on first use
+    this._netInitDone = false;
+  }
+
+  async _ensureNetInit() {
+    if (!this._netInitDone) {
+      this._netInitDone = true;
+      await networkDetector.init().catch(() => {});
+    }
+  }
+
   /**
-   * 保存K线数据到数据库
+   * Save kline data to PostgreSQL (bulk upsert).
+   */
+  async _writePostgres(symbol, name, period, klineArray) {
+    const Model = getKlineModel();
+    if (!Model) return { success: false, count: 0 };
+
+    const records = klineArray.map(item => ({
+      symbol,
+      name,
+      period,
+      trade_date: item.time || item.date || item.trade_date,
+      open_price: item.open,
+      high_price: item.high,
+      low_price: item.low,
+      close_price: item.close,
+      volume: item.volume,
+      amount: item.amount || 0,
+      change_amount: item.change || 0,
+      change_percent: item.changePercent || item.change_percent || 0,
+      turnover_rate: item.turnoverRate || item.turnover_rate || 0,
+    }));
+
+    const batchSize = 500;
+    let total = 0;
+    for (let i = 0; i < records.length; i += batchSize) {
+      const batch = records.slice(i, i + batchSize);
+      const result = await Model.bulkCreate(batch, {
+        updateOnDuplicate: [
+          'name', 'open_price', 'high_price', 'low_price', 'close_price',
+          'volume', 'amount', 'change_amount', 'change_percent', 'turnover_rate',
+          'updated_at',
+        ],
+      });
+      total += result.length;
+    }
+    return { success: true, count: total };
+  }
+
+  /**
+   * Write kline data to SQLite backup.
+   */
+  _writeSQLite(symbol, period, klineArray) {
+    try {
+      sqliteBackupService.backupKlineData(symbol, period, klineArray);
+    } catch { /* ignore */ }
+  }
+
+  /**
+   * Public save API (backwards-compatible).
    */
   async saveKlineData(symbol, name, period, klineArray) {
+    if (!klineArray || klineArray.length === 0) return { success: false, count: 0 };
     try {
-      if (!klineArray || klineArray.length === 0) {
-        return { success: false, count: 0 };
-      }
-      
-      console.log(`💾 保存 ${symbol} 的 ${period} K线数据, 共 ${klineArray.length} 条`);
-      
-      // 🔥 修复字段映射: time -> trade_date
-      const records = klineArray.map(item => ({
-        symbol: symbol,
-        name: name,
-        period: period,
-        trade_date: item.time || item.date || item.trade_date, // 支持多种格式
-        open_price: item.open,
-        high_price: item.high,
-        low_price: item.low,
-        close_price: item.close,
-        volume: item.volume,
-        amount: item.amount || 0,
-        change_amount: item.change || 0,
-        change_percent: item.changePercent || item.change_percent || 0,
-        turnover_rate: item.turnoverRate || item.turnover_rate || 0
-      }));
-      
-      // 🔥 分批插入,避免SQL过长
-      const batchSize = 500; // 每批500条
-      let totalInserted = 0;
-      
-      for (let i = 0; i < records.length; i += batchSize) {
-        const batch = records.slice(i, i + batchSize);
-        console.log(`  插入第 ${i + 1}-${Math.min(i + batchSize, records.length)} 条...`);
-        
-        const result = await KlineData.bulkCreate(batch, {
-          updateOnDuplicate: [
-            'name', 'open_price', 'high_price', 'low_price', 'close_price',
-            'volume', 'amount', 'change_amount', 'change_percent', 'turnover_rate',
-            'updated_at'
-          ]
-        });
-        
-        totalInserted += result.length;
-      }
-      
-      console.log(`✅ 保存成功: ${totalInserted} 条记录`);
-      return { success: true, count: totalInserted };
-    } catch (error) {
-      console.error('保存K线数据失败:', error);
-      return { success: false, count: 0, error: error.message };
+      const [pgResult] = await Promise.all([
+        this._writePostgres(symbol, name, period, klineArray).catch(() => ({ success: false, count: 0 })),
+        Promise.resolve(this._writeSQLite(symbol, period, klineArray)),
+      ]);
+      return pgResult;
+    } catch (err) {
+      logger.error('saveKlineData failed', { error: err.message });
+      return { success: false, count: 0, error: err.message };
     }
   }
-  
+
   /**
-   * 查询K线数据
+   * Read kline from PostgreSQL.
    */
-  async getKlineData(symbol, period, startDate, endDate, limit = 1000) {
-    try {
-      const where = {
-        symbol: symbol,
-        period: period
-      };
-      
-      if (startDate || endDate) {
-        where.trade_date = {};
-        if (startDate) {
-          where.trade_date[Op.gte] = startDate;
-        }
-        if (endDate) {
-          where.trade_date[Op.lte] = endDate;
-        }
-      }
-      
-      const data = await KlineData.findAll({
-        where: where,
-        order: [['trade_date', 'ASC']], // 回测需要按时间升序
-        limit: limit
-      });
-      
-      return data.map(item => ({
-        date: item.trade_date,
-        open: parseFloat(item.open_price),
-        high: parseFloat(item.high_price),
-        low: parseFloat(item.low_price),
-        close: parseFloat(item.close_price),
-        volume: parseInt(item.volume),
-        amount: parseFloat(item.amount),
-        change: parseFloat(item.change_amount),
-        changePercent: parseFloat(item.change_percent),
-        turnoverRate: parseFloat(item.turnover_rate)
-      }));
-    } catch (error) {
-      console.error('查询K线数据失败:', error);
-      return [];
+  async _readPostgres(symbol, period, startDate, endDate, limit) {
+    const Model = getKlineModel();
+    if (!Model) return null;
+
+    const where = { symbol, period };
+    if (startDate || endDate) {
+      where.trade_date = {};
+      if (startDate) where.trade_date[Op.gte] = startDate;
+      if (endDate) where.trade_date[Op.lte] = endDate;
     }
+
+    const data = await Model.findAll({ where, order: [['trade_date', 'ASC']], limit });
+    if (!data || data.length === 0) return null;
+
+    return data.map(item => ({
+      date: item.trade_date,
+      open: parseFloat(item.open_price),
+      high: parseFloat(item.high_price),
+      low: parseFloat(item.low_price),
+      close: parseFloat(item.close_price),
+      volume: parseInt(item.volume),
+      amount: parseFloat(item.amount),
+      change: parseFloat(item.change_amount),
+      changePercent: parseFloat(item.change_percent),
+      turnoverRate: parseFloat(item.turnover_rate),
+    }));
   }
-  
+
   /**
-   * 获取最新的交易日期
+   * Read kline from SQLite backup.
    */
-  async getLatestDate(symbol, period) {
+  _readSQLite(symbol, period, startDate, endDate, limit) {
     try {
-      const latest = await KlineData.findOne({
-        where: { symbol, period },
-        order: [['trade_date', 'DESC']],
-        attributes: ['trade_date']
-      });
-      
-      return latest ? latest.trade_date : null;
-    } catch (error) {
-      console.error('获取最新日期失败:', error);
+      const data = sqliteBackupService.getKlineData(symbol, period, startDate, endDate, limit);
+      return data && data.length > 0 ? data : null;
+    } catch {
       return null;
     }
   }
-  
+
+  _normalizeKlineRows(rows = []) {
+    return rows
+      .map((item) => {
+        const day = item.time || item.date || item.trade_date || item.timestamp;
+        if (!day) return null;
+
+        const open = Number(item.open ?? item.open_price ?? 0);
+        const high = Number(item.high ?? item.high_price ?? 0);
+        const low = Number(item.low ?? item.low_price ?? 0);
+        const close = Number(item.close ?? item.close_price ?? 0);
+        const volume = Number(item.volume ?? item.vol ?? 0);
+        const amount = Number(item.amount ?? item.turnover ?? 0);
+        const change = Number(item.change ?? item.change_amount ?? (close - open));
+        const changePercent = Number(item.changePercent ?? item.change_percent ?? (open > 0 ? (change / open) * 100 : 0));
+
+        const date = moment(day).isValid() ? moment(day).format('YYYY-MM-DD') : String(day).slice(0, 10);
+        return {
+          time: date,
+          date,
+          open: Number.isFinite(open) ? open : 0,
+          high: Number.isFinite(high) ? high : 0,
+          low: Number.isFinite(low) ? low : 0,
+          close: Number.isFinite(close) ? close : 0,
+          volume: Number.isFinite(volume) ? volume : 0,
+          amount: Number.isFinite(amount) ? amount : 0,
+          change: Number.isFinite(change) ? Number(change.toFixed(2)) : 0,
+          changePercent: Number.isFinite(changePercent) ? Number(changePercent.toFixed(2)) : 0,
+          turnoverRate: Number(item.turnoverRate ?? item.turnover_rate ?? 0) || 0
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+  }
+
+  _applyDateRange(rows, startDate, endDate) {
+    if (!startDate && !endDate) return rows;
+    const start = startDate ? moment(startDate).startOf('day') : null;
+    const end = endDate ? moment(endDate).endOf('day') : null;
+
+    return rows.filter((row) => {
+      const d = moment(row.date);
+      if (!d.isValid()) return false;
+      if (start && d.isBefore(start)) return false;
+      if (end && d.isAfter(end)) return false;
+      return true;
+    });
+  }
+
+  _applyLimit(rows, period, limit) {
+    const parsedLimit = Number.isFinite(limit) ? limit : parseInt(limit, 10);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return rows;
+    }
+
+    const effectiveLimit = period === 'daily' ? Math.max(100, parsedLimit) : parsedLimit;
+    return rows.length > effectiveLimit ? rows.slice(-effectiveLimit) : rows;
+  }
+
   /**
-   * 检查数据是否需要更新
+   * Priority 1: Fetch real data from AKShare.
    */
+  async _fetchAkshare(symbol, period, startDate, endDate, limit) {
+    const akshare = getAkshare();
+    if (!akshare || typeof akshare.getStockData !== 'function') return null;
+
+    const raw = await Promise.race([
+      akshare.getStockData(symbol, period === 'daily' ? 'daily' : period),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('akshare timeout')), 8000))
+    ]);
+
+    const rows = this._normalizeKlineRows(raw?.kline || []);
+    if (rows.length === 0) return null;
+
+    const ranged = this._applyDateRange(rows, startDate, endDate);
+    const limited = this._applyLimit(ranged, period, limit);
+    if (limited.length === 0) return null;
+
+    return { kline: limited, name: raw?.name || symbol, source: 'akshare' };
+  }
+
+  /**
+   * Priority 2: Fetch real data from AData.
+   */
+  async _fetchAData(symbol, period, startDate, endDate, limit) {
+    const python = getPythonDataSourceService();
+    if (!python || typeof python.getKlineFromAData !== 'function') return null;
+
+    const kType = period === 'weekly' ? 2 : period === 'monthly' ? 3 : 1;
+    const effectiveStartDate = startDate || moment().subtract(5, 'years').format('YYYY-MM-DD');
+    const raw = await Promise.race([
+      python.getKlineFromAData(symbol, { kType, startDate: effectiveStartDate }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('adata timeout')), 12000))
+    ]);
+
+    const rawRows = Array.isArray(raw?.kline)
+      ? raw.kline
+      : Array.isArray(raw?.data?.kline)
+        ? raw.data.kline
+        : Array.isArray(raw)
+          ? raw
+          : [];
+
+    const rows = this._normalizeKlineRows(rawRows);
+    if (rows.length === 0) return null;
+
+    const ranged = this._applyDateRange(rows, startDate, endDate);
+    const limited = this._applyLimit(ranged, period, limit);
+    if (limited.length === 0) return null;
+
+    return { kline: limited, name: raw?.name || raw?.symbol || symbol, source: 'adata' };
+  }
+
+  /**
+   * Get kline data with strict source order:
+   * AKShare -> AData -> Enhanced Mock.
+   */
+  async getKlineData(symbol, period, startDate, endDate, limit = 1000) {
+    await this._ensureNetInit();
+
+    const cacheKey = `kline:${symbol}:${period}:${startDate || ''}:${endDate || ''}:${limit}`;
+    const isRealtime = ['1m', '5m', '15m', '30m'].includes(period);
+    const cacheTTL = isRealtime ? 30 : 3600;
+
+    const cached = await cacheService.get(cacheKey).catch(() => null);
+    if (cached && Array.isArray(cached.kline) && cached.kline.length > 0) {
+      return { kline: cached.kline, data_source: cached.source || 'cache', isMock: !!cached.isMock };
+    }
+    if (Array.isArray(cached) && cached.length > 0) {
+      return { kline: cached, data_source: 'cache', isMock: false };
+    }
+
+    // Priority 1: AKShare
+    try {
+      const akResult = await this._fetchAkshare(symbol, period, startDate, endDate, limit);
+      if (akResult) {
+        Promise.all([
+          this._writePostgres(symbol, akResult.name, period, akResult.kline).catch(() => {}),
+          Promise.resolve(this._writeSQLite(symbol, period, akResult.kline))
+        ]).catch(() => {});
+        await cacheService.set(cacheKey, { kline: akResult.kline, source: 'akshare', isMock: false }, cacheTTL).catch(() => {});
+        return { kline: akResult.kline, data_source: 'akshare', isMock: false };
+      }
+    } catch (error) {
+      logger.warn('AKShare fetch failed', { symbol, error: error.message });
+    }
+
+    // Priority 2: AData
+    try {
+      const adataResult = await this._fetchAData(symbol, period, startDate, endDate, limit);
+      if (adataResult) {
+        Promise.all([
+          this._writePostgres(symbol, adataResult.name, period, adataResult.kline).catch(() => {}),
+          Promise.resolve(this._writeSQLite(symbol, period, adataResult.kline))
+        ]).catch(() => {});
+        await cacheService.set(cacheKey, { kline: adataResult.kline, source: 'adata', isMock: false }, cacheTTL).catch(() => {});
+        return { kline: adataResult.kline, data_source: 'adata', isMock: false };
+      }
+    } catch (error) {
+      logger.warn('AData fetch failed', { symbol, error: error.message });
+    }
+
+    // Priority 3: Enhanced mock
+    const mock = this._generateEnhancedMock(symbol, period, startDate, endDate, limit);
+    await cacheService.set(cacheKey, { kline: mock, source: 'enhanced_mock', isMock: true }, cacheTTL).catch(() => {});
+    return { kline: mock, data_source: 'enhanced_mock', isMock: true };
+  }
+
+  _generateEnhancedMock(symbol, period, startDate, endDate, limit) {
+    try {
+      return enhancedMockDataService.generateEnhancedKLineData({
+        symbol,
+        period: period || 'daily',
+        startDate: startDate || null,
+        endDate: endDate || null,
+        limit: Number.isFinite(limit) ? limit : parseInt(limit, 10) || 1000
+      });
+    } catch (error) {
+      logger.warn('Enhanced mock generation failed', {
+        symbol,
+        period,
+        startDate,
+        endDate,
+        error: error.message
+      });
+      return this._generateRealisticMock(symbol, limit);
+    }
+  }
+
+  // ──────── Realistic Mock Data (A3) ────────────────────────────────────────
+
+  /**
+   * Get last known close price from DB for a symbol.
+   */
+  async _getLastKnownPrice(symbol) {
+    try {
+      const Model = getKlineModel();
+      if (!Model) return null;
+      const row = await Model.findOne({
+        where: { symbol },
+        order: [['trade_date', 'DESC']],
+        attributes: ['close_price'],
+      });
+      return row ? parseFloat(row.close_price) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Generate realistic mock kline data.
+   * - Index (sh000001 etc): per-symbol realistic base, +/-1.5% daily
+   * - Stock: last known DB price as base, +/-2% daily
+   * - Futures (rb*): base 3800, +/-3% daily
+   * - OHLCV: high=close*1.005, low=close*0.995, realistic volume
+   */
+  _generateRealisticMock(symbol, count = 500) {
+    try {
+      return enhancedMockDataService.generateEnhancedKLineData({
+        symbol,
+        period: 'daily',
+        limit: Math.max(100, parseInt(count, 10) || 500)
+      });
+    } catch {
+      // fallback to legacy in-method generator
+    }
+
+    const type = detectInstrumentType(symbol);
+    let basePrice, volatility, baseVolume;
+
+    // Per-symbol realistic 2026 fallback prices
+    const symbolPrices = {
+      'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+      'sz399001': 10800, '399001': 10800, 'sz399006': 2100, '399006': 2100,
+      'sh600519': 1680, '600519': 1680, 'sh600036': 38, '600036': 38,
+      'sz000001': 11, 'sz000858': 148, '000858': 148,
+      'sh600000': 7.8, '600000': 7.8, 'sh601318': 52, '601318': 52,
+      'sz002594': 280, '002594': 280, 'sz000002': 8.5, '000002': 8.5,
+    };
+    const clean = symbol.replace(/^(sh|sz)/i, '');
+    const knownPrice = symbolPrices[symbol] || symbolPrices[clean];
+
+    switch (type) {
+      case 'index':
+        basePrice = knownPrice || 4660;
+        volatility = 0.015;
+        baseVolume = 250000000;
+        break;
+      case 'futures':
+        basePrice = knownPrice || 3800;
+        volatility = 0.03;
+        baseVolume = 800000;
+        break;
+      default: // stock
+        basePrice = knownPrice || 15.0;
+        volatility = 0.02;
+        baseVolume = 5000000;
+        break;
+    }
+
+    // Try to use last known DB price for stocks
+    // (sync fallback — async version attempted but mock must be sync here)
+    if (type === 'stock') {
+      try {
+        const sqliteData = sqliteBackupService.getKlineData(symbol, 'daily', null, null, 1);
+        if (sqliteData && sqliteData.length > 0 && sqliteData[0].close) {
+          basePrice = sqliteData[0].close;
+        }
+      } catch { /* use default */ }
+    }
+
+    // Ensure we generate enough calendar days to produce at least 250 trading days
+    const minTradingDays = 250;
+    const calendarDays = Math.max(count, Math.ceil(minTradingDays * 7 / 5) + 10);
+
+    const data = [];
+    let price = basePrice;
+    const now = moment();
+
+    for (let i = calendarDays; i > 0; i--) {
+      const date = now.clone().subtract(i, 'days').format('YYYY-MM-DD');
+      // Skip weekends for realism
+      const dow = now.clone().subtract(i, 'days').day();
+      if (dow === 0 || dow === 6) continue;
+
+      const dailyChange = (Math.random() - 0.5) * 2 * volatility;
+      const close = parseFloat((price * (1 + dailyChange)).toFixed(2));
+      const open = parseFloat(price.toFixed(2));
+      const high = parseFloat((Math.max(open, close) * 1.005).toFixed(2));
+      const low = parseFloat((Math.min(open, close) * 0.995).toFixed(2));
+      const volume = Math.floor(baseVolume * (0.6 + Math.random() * 0.8));
+      const amount = parseFloat((volume * (high + low) / 2).toFixed(2));
+      const change = parseFloat((close - open).toFixed(2));
+      const changePercent = parseFloat(((change / open) * 100).toFixed(2));
+
+      data.push({
+        time: date,
+        date,
+        open,
+        high,
+        low,
+        close,
+        volume,
+        amount,
+        change,
+        changePercent,
+        turnoverRate: 0,
+      });
+
+      price = close;
+    }
+
+    return data;
+  }
+
+  // Backwards-compatible alias
+  _generateMockKline(symbol, countOrOptions = 500) {
+    if (countOrOptions && typeof countOrOptions === 'object') {
+      const { period = 'daily', startDate = null, endDate = null, limit = 500 } = countOrOptions;
+      return this._generateEnhancedMock(symbol, period, startDate, endDate, limit);
+    }
+
+    return this._generateRealisticMock(symbol, countOrOptions);
+  }
+
+  // ──────── Utility methods ─────────────────────────────────────────────────
+
+  async getLatestDate(symbol, period) {
+    try {
+      const Model = getKlineModel();
+      if (!Model) return null;
+      const latest = await Model.findOne({
+        where: { symbol, period },
+        order: [['trade_date', 'DESC']],
+        attributes: ['trade_date'],
+      });
+      return latest ? latest.trade_date : null;
+    } catch (err) {
+      logger.error('getLatestDate failed', { error: err.message });
+      return null;
+    }
+  }
+
   async needsUpdate(symbol, period) {
     const latestDate = await this.getLatestDate(symbol, period);
-    
-    if (!latestDate) {
-      return true; // 没有数据,需要更新
-    }
-    
-    const today = moment().format('YYYY-MM-DD');
-    const latest = moment(latestDate).format('YYYY-MM-DD');
-    
-    // 如果最新数据不是今天,需要更新
-    return latest !== today;
+    if (!latestDate) return true;
+    return moment(latestDate).format('YYYY-MM-DD') !== moment().format('YYYY-MM-DD');
   }
-  
-  /**
-   * 获取数据统计信息
-   */
+
   async getDataStats(symbol, period) {
     try {
       const { sequelize } = require('../config/database');
-      const stats = await KlineData.findOne({
+      const Model = getKlineModel();
+      if (!Model) return null;
+      return await Model.findOne({
         where: { symbol, period },
         attributes: [
           [sequelize.fn('COUNT', sequelize.col('id')), 'count'],
           [sequelize.fn('MIN', sequelize.col('trade_date')), 'earliest_date'],
-          [sequelize.fn('MAX', sequelize.col('trade_date')), 'latest_date']
+          [sequelize.fn('MAX', sequelize.col('trade_date')), 'latest_date'],
         ],
-        raw: true
+        raw: true,
       });
-      
-      return stats;
-    } catch (error) {
-      console.error('获取统计信息失败:', error);
+    } catch (err) {
+      logger.error('getDataStats failed', { error: err.message });
       return null;
     }
   }

@@ -1,5 +1,7 @@
 <template>
-  <router-view />
+  <GlobalErrorBoundary>
+    <router-view />
+  </GlobalErrorBoundary>
   <!-- 🔥 全局同步通知组件 -->
   <SyncNotification />
 </template>
@@ -8,6 +10,7 @@
 import { onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import SyncNotification from '@/components/SyncNotification.vue'
+import GlobalErrorBoundary from '@/components/GlobalErrorBoundary.vue'
 
 const userStore = useUserStore()
 
@@ -40,6 +43,13 @@ onMounted(async () => {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  overflow-x: hidden;
 }
 
 body {

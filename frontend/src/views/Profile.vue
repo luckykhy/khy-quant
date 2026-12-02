@@ -175,6 +175,108 @@
             </div>
           </el-card>
         </el-col>
+        <!-- Bank-Securities Transfer Card (full width) -->
+        <el-col :span="24">
+          <el-card class="transfer-card" shadow="hover">
+            <template #header>
+              <div class="card-header">
+                <el-icon class="header-icon"><Wallet /></el-icon>
+                <span>银证转账</span>
+              </div>
+            </template>
+
+            <div class="transfer-layout">
+              <!-- Left: Account info + Transfer form -->
+              <div class="transfer-form-section">
+                <div class="account-info-row">
+                  <div class="account-box">
+                    <div class="account-label">证券账户余额</div>
+                    <div class="account-value">¥{{ formatMoney(transferState.securitiesBalance) }}</div>
+                  </div>
+                  <div class="account-box">
+                    <div class="account-label">银行账户 ({{ transferState.bankName }})</div>
+                    <div class="account-value">{{ transferState.bankAccount }}</div>
+                  </div>
+                </div>
+
+                <div class="transfer-tabs">
+                  <button
+                    class="transfer-tab"
+                    :class="{ active: transferDirection === 'deposit' }"
+                    @click="transferDirection = 'deposit'"
+                  >银行转证券</button>
+                  <button
+                    class="transfer-tab"
+                    :class="{ active: transferDirection === 'withdraw' }"
+                    @click="transferDirection = 'withdraw'"
+                  >证券转银行</button>
+                </div>
+
+                <el-form class="transfer-form" @submit.prevent="handleTransfer">
+                  <el-form-item label="转账金额 (CNY)">
+                    <el-input-number
+                      v-model="transferAmount"
+                      :min="100"
+                      :max="5000000"
+                      :step="1000"
+                      :precision="2"
+                      controls-position="right"
+                      style="width: 100%"
+                    />
+                  </el-form-item>
+                  <el-form-item :label="transferDirection === 'deposit' ? '银行密码' : '交易密码'">
+                    <el-input
+                      v-model="transferPassword"
+                      type="password"
+                      show-password
+                      placeholder="模拟模式任意密码即可"
+                    />
+                  </el-form-item>
+                  <el-button
+                    type="primary"
+                    :loading="transferLoading"
+                    @click="handleTransfer"
+                    class="transfer-submit-btn"
+                  >
+                    {{ transferDirection === 'deposit' ? '确认转入' : '确认转出' }}
+                  </el-button>
+                </el-form>
+              </div>
+
+              <!-- Right: Transfer history -->
+              <div class="transfer-history-section">
+                <div class="history-header">
+                  <span>转账记录</span>
+                  <el-button size="small" @click="loadTransferHistory" :loading="historyLoading" circle>
+                    <el-icon><Refresh /></el-icon>
+                  </el-button>
+                </div>
+                <div class="history-list">
+                  <div
+                    v-for="record in transferHistory"
+                    :key="record.id"
+                    class="history-item"
+                    :class="record.type"
+                  >
+                    <div class="history-row-top">
+                      <span class="history-type">{{ record.type === 'deposit' ? '银行转入' : '证券转出' }}</span>
+                      <span class="history-amount" :class="record.type === 'deposit' ? 'amount-in' : 'amount-out'">
+                        {{ record.type === 'deposit' ? '+' : '-' }}¥{{ formatMoney(Number(record.amount)) }}
+                      </span>
+                    </div>
+                    <div class="history-row-bottom">
+                      <span class="history-time">{{ formatDate(record.createdAt) }}</span>
+                      <el-tag size="small" :type="record.status === 'completed' ? 'success' : 'warning'">
+                        {{ record.status === 'completed' ? '已完成' : '处理中' }}
+                      </el-tag>
+                    </div>
+                  </div>
+                  <div v-if="transferHistory.length === 0" class="history-empty">暂无转账记录</div>
+                </div>
+              </div>
+            </div>
+          </el-card>
+        </el-col>
       </el-row>
     </div>
 
@@ -245,9 +347,10 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
-import { Refresh, Loading, Lock, User, InfoFilled, Warning } from '@element-plus/icons-vue'
+import { Refresh, Loading, Lock, User, InfoFilled, Warning, Wallet } from '@element-plus/icons-vue'
 import { changePassword } from '@/api/auth'
 import { useResponsive } from '@/composables/useResponsive'
+import request from '@/utils/request'
 
 // 响应式布局
 const { isMobile, isTablet, isPortrait } = useResponsive()
@@ -390,6 +493,73 @@ const getStatusText = (status) => {
   return texts[status] || status
 }
 
+// ── Bank-Securities Transfer ────────────────────────────────────────────────
+const transferDirection = ref('deposit')
+const transferAmount = ref(10000)
+const transferPassword = ref('')
+const transferLoading = ref(false)
+const historyLoading = ref(false)
+const transferHistory = ref([])
+const transferState = reactive({
+  securitiesBalance: 1000000,
+  bankBalance: 5000000,
+  bankName: 'Demo Bank',
+  bankAccount: '****8888',
+  securitiesAccount: ''
+})
+
+const loadTransferBalance = async () => {
+  try {
+    const res = await request.get('/bank-transfer/balance')
+    if (res && res.data) {
+      Object.assign(transferState, res.data)
+    }
+  } catch { /* silent */ }
+}
+
+const loadTransferHistory = async () => {
+  historyLoading.value = true
+  try {
+    const res = await request.get('/bank-transfer/history')
+    if (res && res.data && res.data.list) {
+      transferHistory.value = res.data.list
+    }
+  } catch { /* silent */ }
+  historyLoading.value = false
+}
+
+const handleTransfer = async () => {
+  if (transferAmount.value < 100) {
+    ElMessage.warning('Minimum transfer amount is 100 CNY')
+    return
+  }
+  transferLoading.value = true
+  try {
+    const endpoint = transferDirection.value === 'deposit' ? '/bank-transfer/deposit' : '/bank-transfer/withdraw'
+    const payload = {
+      amount: transferAmount.value,
+      ...(transferDirection.value === 'deposit' ? { bankPassword: transferPassword.value } : { tradingPassword: transferPassword.value })
+    }
+    const res = await request.post(endpoint, payload)
+    if (res && res.success) {
+      ElMessage.success(transferDirection.value === 'deposit' ? '转入成功' : '转出成功')
+      transferPassword.value = ''
+      loadTransferBalance()
+      loadTransferHistory()
+    } else {
+      ElMessage.error(res?.message || 'Transfer failed')
+    }
+  } catch (err) {
+    ElMessage.error(err?.response?.data?.message || err?.message || 'Transfer failed')
+  }
+  transferLoading.value = false
+}
+
+const formatMoney = (amount) => {
+  if (typeof amount !== 'number' || isNaN(amount)) return '0.00'
+  return amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 // 页面加载时获取用户信息
 onMounted(async () => {
   webauthnSupported.value = !!window.PublicKeyCredential
@@ -400,6 +570,10 @@ onMounted(async () => {
 
   // 查询生物识别绑定状态
   await checkBioStatus()
+
+  // Load bank transfer data
+  loadTransferBalance()
+  loadTransferHistory()
 })
 
 // ── 生物识别 ──────────────────────────────────────────────────────────────────
@@ -609,14 +783,14 @@ function uint8ToB64(u8) {
   z-index: 1;
 }
 
-/* 卡片样式 */
+/* Card style */
 .info-card,
 .security-card {
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   border: none;
   overflow: hidden;
   transition: all 0.3s ease;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .info-card:hover,
@@ -649,7 +823,7 @@ function uint8ToB64(u8) {
 .info-item {
   padding: 16px;
   background: linear-gradient(135deg, #f5f7fa 0%, #f0f2f5 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   transition: all 0.3s ease;
 }
 
@@ -697,7 +871,7 @@ function uint8ToB64(u8) {
 .bio-section {
   padding: 16px;
   background: linear-gradient(135deg, #e8f4fd 0%, #dbeeff 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border-left: 4px solid #409eff;
 }
 
@@ -750,7 +924,7 @@ function uint8ToB64(u8) {
   height: 48px;
   font-size: 16px;
   font-weight: 600;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, #a8e6cf 0%, #56c596 100%);
   border: none;
   transition: all 0.3s ease;
@@ -764,7 +938,7 @@ function uint8ToB64(u8) {
 .security-tips {
   padding: 16px;
   background: linear-gradient(135deg, #fff9e6 0%, #fff3d6 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border-left: 4px solid #e6a23c;
 }
 
@@ -825,8 +999,199 @@ function uint8ToB64(u8) {
   border-radius: 8px;
 }
 
+/* ── Bank Transfer Card ─────────────────────────────────────────────────── */
+.transfer-card {
+  border-radius: var(--radius-md);
+  border: none;
+  overflow: hidden;
+  transition: all 0.3s ease;
+  margin-bottom: 16px;
+}
+
+.transfer-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+}
+
+.transfer-layout {
+  display: flex;
+  gap: 24px;
+}
+
+.transfer-form-section {
+  flex: 1;
+  min-width: 0;
+}
+
+.transfer-history-section {
+  width: 360px;
+  flex-shrink: 0;
+  border-left: 1px solid #ebeef5;
+  padding-left: 24px;
+}
+
+.account-info-row {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.account-box {
+  flex: 1;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #f5f7fa 0%, #f0f2f5 100%);
+  border-radius: 8px;
+}
+
+.account-label {
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 6px;
+}
+
+.account-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #303133;
+  font-family: 'Consolas', monospace;
+}
+
+.transfer-tabs {
+  display: flex;
+  gap: 0;
+  margin-bottom: 20px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #dcdfe6;
+}
+
+.transfer-tab {
+  flex: 1;
+  padding: 10px;
+  border: none;
+  background: #f5f7fa;
+  font-size: 14px;
+  font-weight: 600;
+  color: #606266;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.transfer-tab.active {
+  background: #409eff;
+  color: white;
+}
+
+.transfer-tab:hover:not(.active) {
+  background: #e8eaf0;
+}
+
+.transfer-form {
+  max-width: 400px;
+}
+
+.transfer-submit-btn {
+  width: 100%;
+  height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-weight: 600;
+  font-size: 14px;
+  color: #303133;
+}
+
+.history-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.history-item {
+  padding: 10px 12px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  background: #f9fafb;
+  border: 1px solid #ebeef5;
+}
+
+.history-item.deposit {
+  border-left: 3px solid #67c23a;
+}
+
+.history-item.withdraw {
+  border-left: 3px solid #e6a23c;
+}
+
+.history-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.history-type {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.history-amount {
+  font-size: 14px;
+  font-weight: 700;
+  font-family: 'Consolas', monospace;
+}
+
+.amount-in {
+  color: #67c23a;
+}
+
+.amount-out {
+  color: #e6a23c;
+}
+
+.history-row-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.history-time {
+  font-size: 11px;
+  color: #909399;
+}
+
+.history-empty {
+  text-align: center;
+  color: #909399;
+  padding: 40px 0;
+  font-size: 13px;
+}
+
 /* 移动端适配 */
 @media (max-width: 768px) {
+  .transfer-layout {
+    flex-direction: column;
+  }
+
+  .transfer-history-section {
+    width: 100%;
+    border-left: none;
+    padding-left: 0;
+    border-top: 1px solid #ebeef5;
+    padding-top: 16px;
+  }
+
+  .account-info-row {
+    flex-direction: column;
+  }
+
   .profile-page.mobile-view {
     background: #f5f7fa;
   }
@@ -864,7 +1229,7 @@ function uint8ToB64(u8) {
 
   .info-card,
   .security-card {
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     margin-bottom: 12px;
   }
 

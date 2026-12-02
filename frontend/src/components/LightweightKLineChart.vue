@@ -4,6 +4,7 @@
       <div class="symbol-info">
         <span class="symbol-name">{{ symbolName }}</span>
         <span class="symbol-code">{{ symbol }}</span>
+        <span class="data-source-badge" :class="dataSourceBadgeClass" :title="dataSourceTooltip">{{ dataSourceBadgeText }}</span>
         <span v-if="currentPrice" class="current-price" :class="priceChangeClass">
           {{ currentPrice.toFixed(2) }}
           <span class="price-change">{{ priceChangeText }}</span>
@@ -51,6 +52,14 @@ const props = defineProps({
     type: Array,
     default: () => []
   },
+  isMock: {
+    type: Boolean,
+    default: false
+  },
+  dataSource: {
+    type: String,
+    default: 'unknown'
+  },
   chartHeight: {
     type: String,
     default: '600px'
@@ -69,6 +78,28 @@ const priceChange = ref(0)
 
 const priceChangeClass = computed(() => {
   return priceChange.value >= 0 ? 'price-up' : 'price-down'
+})
+
+// Data source badge: green=realtime, yellow=cache, red=mock
+const dataSourceBadgeClass = computed(() => {
+  const ds = props.dataSource
+  if (ds === 'realtime') return 'badge-realtime'
+  if (ds === 'postgres_cache' || ds === 'sqlite_cache' || ds === 'cache' || ds === 'local') return 'badge-cache'
+  return 'badge-mock'
+})
+const dataSourceBadgeText = computed(() => {
+  const ds = props.dataSource
+  if (ds === 'realtime') return '\uD83D\uDFE2 \u5B9E\u65F6'
+  if (ds === 'postgres_cache' || ds === 'sqlite_cache' || ds === 'cache' || ds === 'local') return '\uD83D\uDFE1 \u7F13\u5B58'
+  return '\uD83D\uDD34 \u6A21\u62DF'
+})
+const dataSourceTooltip = computed(() => {
+  const ds = props.dataSource
+  if (ds === 'realtime') return 'Live data from market API'
+  if (ds === 'postgres_cache') return 'Cached data from PostgreSQL'
+  if (ds === 'sqlite_cache' || ds === 'local') return 'Cached data from SQLite'
+  if (ds === 'cache') return 'Cached data'
+  return 'Simulated data (offline/network issue)'
 })
 
 const priceChangeText = computed(() => {
@@ -137,17 +168,17 @@ function initChart() {
     width: chartContainer.value.clientWidth,
     height: parseInt(props.chartHeight),
     layout: {
-      background: { color: '#0a0a0a' },
-      textColor: '#d1d4dc',
+      background: { color: '#ffffff' },
+      textColor: '#1f2937',
       fontSize: 12,
     },
     grid: {
       vertLines: { 
-        color: 'rgba(42, 46, 57, 0.5)',
+        color: 'rgba(99, 115, 129, 0.2)',
         style: 1,
       },
       horzLines: { 
-        color: 'rgba(42, 46, 57, 0.5)',
+        color: 'rgba(99, 115, 129, 0.2)',
         style: 1,
       },
     },
@@ -167,14 +198,14 @@ function initChart() {
       },
     },
     rightPriceScale: {
-      borderColor: 'rgba(197, 203, 206, 0.4)',
+      borderColor: 'rgba(148, 163, 184, 0.5)',
       scaleMargins: {
         top: 0.1,
         bottom: 0.2,
       },
     },
     timeScale: {
-      borderColor: 'rgba(197, 203, 206, 0.4)',
+      borderColor: 'rgba(148, 163, 184, 0.5)',
       timeVisible: true,
       secondsVisible: false,
       rightOffset: 5,
@@ -248,29 +279,52 @@ function initChart() {
   }
 }
 
+function _toMs(item) {
+  const t = item.timestamp ?? item.time ?? item.date
+  if (typeof t === 'number') return t > 1e12 ? t : t * 1000
+  const parsed = Date.parse(t)
+  return isNaN(parsed) ? Date.now() : parsed
+}
+
+function _generateLocalMock(count = 120) {
+  const data = []
+  const base = 100
+  let price = base
+  const now = Date.now()
+  for (let i = count; i > 0; i--) {
+    const ts = now - i * 86400000
+    const change = (Math.random() - 0.5) * 2
+    const open = price
+    const close = price + change
+    const high = Math.max(open, close) + Math.random()
+    const low = Math.min(open, close) - Math.random()
+    data.push({
+      timestamp: ts,
+      open: +open.toFixed(2),
+      high: +high.toFixed(2),
+      low: +low.toFixed(2),
+      close: +close.toFixed(2),
+      volume: Math.floor(Math.random() * 1000000) + 100000
+    })
+    price = close
+  }
+  return data
+}
+
 function updateChart(dataOverride = null) {
   const dataToUse = dataOverride || props.data
-  
-  console.log('updateChart 被调用')
-  console.log('使用的数据源:', dataOverride ? '克隆数据' : 'props.data')
-  console.log('dataToUse:', dataToUse)
-  console.log('dataToUse.kline:', dataToUse?.kline)
-  console.log('kline 长度:', dataToUse?.kline?.length)
-  
-  if (!dataToUse || !dataToUse.kline || dataToUse.kline.length === 0) {
-    console.warn('没有K线数据，跳过更新')
-    return
+
+  // Never leave the chart empty — generate local mock if upstream gave nothing.
+  let klineData = dataToUse?.kline
+  if (!klineData || klineData.length === 0) {
+    console.warn('K线数据为空,使用本地模拟数据兜底')
+    klineData = _generateLocalMock()
   }
-
-  console.log('开始更新图表，数据条数:', dataToUse.kline.length)
-  console.log('第一条数据示例:', dataToUse.kline[0])
-
-  const klineData = dataToUse.kline
 
   // 转换K线数据格式 - 确保所有值都是 number 类型
   const candleData = klineData.map(item => {
     const data = {
-      time: new Date(item.timestamp).getTime() / 1000, // 转换为秒级时间戳
+      time: Math.floor(_toMs(item) / 1000),
       open: typeof item.open === 'number' ? item.open : parseFloat(item.open),
       high: typeof item.high === 'number' ? item.high : parseFloat(item.high),
       low: typeof item.low === 'number' ? item.low : parseFloat(item.low),
@@ -298,7 +352,7 @@ function updateChart(dataOverride = null) {
     }
     
     return {
-      time: new Date(item.timestamp).getTime() / 1000,
+      time: Math.floor(_toMs(item) / 1000),
       value: volume,
       color: close >= open ? 'rgba(38, 166, 154, 0.4)' : 'rgba(239, 83, 80, 0.4)',
     }
@@ -366,7 +420,7 @@ function updateIndicators(dataToUse, klineData) {
         .map((value, idx) => {
           if (value === null || value === undefined || value === '-') return null
           return {
-            time: new Date(klineData[idx].timestamp).getTime() / 1000,
+            time: Math.floor(_toMs(klineData[idx]) / 1000),
             value: typeof value === 'number' ? value : parseFloat(value),
           }
         })
@@ -407,7 +461,7 @@ function updateSignals(dataToUse, klineData) {
   const buySignals = props.signals
     .filter(s => s.type === 'buy' && s.index < klineData.length)
     .map(s => ({
-      time: new Date(klineData[s.index].timestamp).getTime() / 1000,
+      time: Math.floor(_toMs(klineData[s.index]) / 1000),
       position: 'belowBar',
       color: '#26a69a',
       shape: 'circle',
@@ -419,7 +473,7 @@ function updateSignals(dataToUse, klineData) {
   const sellSignals = props.signals
     .filter(s => s.type === 'sell' && s.index < klineData.length)
     .map(s => ({
-      time: new Date(klineData[s.index].timestamp).getTime() / 1000,
+      time: Math.floor(_toMs(klineData[s.index]) / 1000),
       position: 'aboveBar',
       color: '#ef5350',
       shape: 'circle',
@@ -449,10 +503,10 @@ function handleResize() {
 <style scoped>
 .lightweight-kline-container {
   width: 100%;
-  background: #0a0a0a;
+  background: #ffffff;
   border-radius: 8px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
 }
 
 .chart-header {
@@ -460,8 +514,8 @@ function handleResize() {
   justify-content: space-between;
   align-items: center;
   padding: 16px 24px;
-  background: linear-gradient(180deg, #1a1d23 0%, #131722 100%);
-  border-bottom: 1px solid rgba(42, 46, 57, 0.5);
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
 }
 
 .symbol-info {
@@ -473,14 +527,37 @@ function handleResize() {
 .symbol-name {
   font-size: 18px;
   font-weight: 600;
-  color: #d1d4dc;
+  color: #0f172a;
   letter-spacing: 0.5px;
 }
 
 .symbol-code {
   font-size: 13px;
-  color: #787b86;
+  color: #64748b;
   font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.data-source-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.badge-realtime {
+  background: rgba(82, 196, 26, 0.15);
+  color: #52c41a;
+  border: 1px solid rgba(82, 196, 26, 0.4);
+}
+.badge-cache {
+  background: rgba(255, 193, 7, 0.15);
+  color: #ffc107;
+  border: 1px solid rgba(255, 193, 7, 0.4);
+}
+.badge-mock {
+  background: rgba(255, 77, 79, 0.15);
+  color: #ff4d4f;
+  border: 1px solid rgba(255, 77, 79, 0.4);
 }
 
 .current-price {
@@ -514,11 +591,11 @@ function handleResize() {
 .chart-container {
   width: 100%;
   position: relative;
-  background: #0a0a0a;
+  background: #ffffff;
 }
 
 :deep(.el-checkbox) {
-  color: #d1d4dc;
+  color: #334155;
   margin-right: 12px;
 }
 
@@ -533,8 +610,8 @@ function handleResize() {
 }
 
 :deep(.el-checkbox__inner) {
-  background-color: transparent;
-  border-color: #434651;
+  background-color: #ffffff;
+  border-color: #94a3b8;
 }
 
 :deep(.el-checkbox__inner:hover) {

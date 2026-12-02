@@ -379,7 +379,7 @@ const getStrategyTypeLabel = (type: string) => {
 .strategy-card {
   background: linear-gradient(135deg, #1a1a1a 0%, #0f0f0f 100%);
   border: 1px solid #2a2a2a;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 16px;
   margin-bottom: 12px;
   cursor: pointer;

@@ -928,16 +928,16 @@ const hideAssistant = () => {
 
 // 智能体操作
 const toggleAgent = (agentId) => {
+  if (isThinking.value) return
   const agent = agents.find(a => a.id === agentId)
-  if (agent && agent.enabled && !isThinking.value) {
-    agent.isActive = !agent.isActive
-    
-    ElMessage({
-      message: `${agent.name} ${agent.isActive ? '已启用' : '已禁用'}`,
-      type: agent.isActive ? 'success' : 'info',
-      duration: 2000
-    })
-  }
+  if (!agent || !agent.enabled) return
+  agent.isActive = !agent.isActive
+  if (!agent.isActive) { agent.status = 'idle'; agent.progress = 0 }
+  ElMessage({
+    message: `${agent.name} ${agent.isActive ? '已启用' : '已禁用'}`,
+    type: agent.isActive ? 'success' : 'info',
+    duration: 1500
+  })
 }
 
 // 获取智能体图标
@@ -1074,6 +1074,9 @@ const performRealAnalysis = async () => {
 
     // 处理真实的分析结果
     const analysisData = data.data
+    // 将根级别的 isMLPowered/mode 注入 analysisData 供后续使用
+    analysisData._isMLPowered = data.isMLPowered
+    analysisData._mode = data.mode
     
     // 将后端结果转换为前端格式 - 只包含用户选择的智能体
     const agentResults = []
@@ -1193,8 +1196,8 @@ const performRealAnalysis = async () => {
       timestamp: Date.now(),
       analysisId: `analysis_${Date.now()}`,
       isRealLLM: analysisData.isRealLLM || false,
-      aiProvider: analysisData.aiProvider || '自定义离线AI',
-      modelName: analysisData.modelName || '量化分析引擎',
+      aiProvider: analysisData._isMLPowered ? 'ML本地模型' : (analysisData.aiProvider || '在线AI'),
+      modelName: analysisData._isMLPowered ? '随机森林/XGBoost/LightGBM' : (analysisData.modelName || ''),
       apiVersion: analysisData.apiVersion || 'v1.0',
       stockData: analysisData.stockData // 保存股票数据供小K使用
     }
@@ -1460,29 +1463,85 @@ const addAssistantGreeting = () => {
   })
 }
 
+/**
+ * Detect trading intent from user message.
+ * Returns { action: 'buy'|'sell', symbol, quantity } or null.
+ */
+function detectTradingIntent(text) {
+  // Pattern: "buy 1000 shares of 600519" or "sell 500 600036"
+  const buyMatch = text.match(/(?:buy|买入?|建仓)\s*(\d+)\s*(?:shares?|股|手)?\s*(?:of\s*)?(\w{6})/i)
+  const sellMatch = text.match(/(?:sell|卖出?|平仓|减仓)\s*(\d+)\s*(?:shares?|股|手)?\s*(?:of\s*)?(\w{6})/i)
+  if (buyMatch) return { action: 'buy', quantity: parseInt(buyMatch[1]), symbol: buyMatch[2] }
+  if (sellMatch) return { action: 'sell', quantity: parseInt(sellMatch[1]), symbol: sellMatch[2] }
+  // Pattern: "buy 600519 1000"
+  const altBuy = text.match(/(?:buy|买入?)\s*(\w{6})\s+(\d+)/i)
+  const altSell = text.match(/(?:sell|卖出?)\s*(\w{6})\s+(\d+)/i)
+  if (altBuy) return { action: 'buy', symbol: altBuy[1], quantity: parseInt(altBuy[2]) }
+  if (altSell) return { action: 'sell', symbol: altSell[1], quantity: parseInt(altSell[2]) }
+  return null
+}
+
 const sendChatMessage = async () => {
   if (!chatInput.value.trim() || isChatting.value || isComposing.value) return
-  
+
   const userMessage = {
     role: 'user',
     content: chatInput.value.trim(),
     timestamp: Date.now()
   }
-  
+
   chatMessages.value.push(userMessage)
   const question = chatInput.value
   chatInput.value = ''
   isChatting.value = true
-  
-  // 滚动到底部
+
+  // Scroll to bottom
   nextTick(() => {
     if (chatMessagesRef.value) {
       chatMessagesRef.value.scrollTop = chatMessagesRef.value.scrollHeight
     }
   })
-  
+
+  // S17: Check for trading intent
+  const tradingIntent = detectTradingIntent(question)
+  if (tradingIntent) {
+    try {
+      const orderRes = await fetch(`${getApiBaseUrl()}/trading/order`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        },
+        body: JSON.stringify({
+          symbol: tradingIntent.symbol,
+          direction: tradingIntent.action,
+          quantity: tradingIntent.quantity,
+          orderType: 'market'
+        })
+      })
+      const orderData = await orderRes.json()
+      chatMessages.value.push({
+        role: 'assistant',
+        content: orderData.success
+          ? `Order executed: ${tradingIntent.action.toUpperCase()} ${tradingIntent.quantity} shares of ${tradingIntent.symbol} at ${orderData.data?.price?.toFixed(2) || 'market price'}. Order ID: ${orderData.data?.orderId || 'N/A'}`
+          : `Order failed: ${orderData.message}`,
+        timestamp: Date.now(),
+        model: 'XiaoK Trading'
+      })
+    } catch (err) {
+      chatMessages.value.push({
+        role: 'assistant',
+        content: `Trading error: ${err.message}`,
+        timestamp: Date.now(),
+        model: 'XiaoK Trading'
+      })
+    }
+    isChatting.value = false
+    nextTick(() => { if (chatMessagesRef.value) chatMessagesRef.value.scrollTop = chatMessagesRef.value.scrollHeight })
+    return
+  }
+
   try {
-    // 使用正确的API基础URL
     const apiUrl = `${getApiBaseUrl()}/ai/chat`
     
     // 设置超时控制
@@ -1973,7 +2032,7 @@ onUnmounted(() => {
   width: 450px;
   max-height: 80vh;
   background: white;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   box-shadow: 0 16px 64px rgba(0,0,0,0.2);
   overflow: visible;
   z-index: 51;
@@ -2144,6 +2203,19 @@ onUnmounted(() => {
 .agent-card.completed {
   background: #d4edda;
   border-color: #c3e6cb;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.agent-card.completed:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+.agent-card.completed:not(.active) {
+  border-color: #dcdfe6;
+  background: #f5f7fa;
+  opacity: 0.85;
 }
 
 .agent-card.error {
@@ -2235,7 +2307,7 @@ onUnmounted(() => {
   padding: 2px 6px;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   color: white;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 10px;
   font-weight: 500;
   white-space: nowrap;
@@ -2275,7 +2347,7 @@ onUnmounted(() => {
   margin-bottom: 20px;
   padding: 16px;
   background: linear-gradient(135deg, #e3f2fd 0%, #f3e5f5 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid #e1f5fe;
 }
 
@@ -2425,7 +2497,7 @@ onUnmounted(() => {
 .message-content {
   max-width: 80%;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 14px;
   line-height: 1.5;
   word-wrap: break-word;
@@ -2705,5 +2777,159 @@ onUnmounted(() => {
 .header-actions .el-button--primary:hover {
   background: rgba(255, 255, 255, 0.3);
   border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* ===== MOBILE: Full-screen overlay when expanded ===== */
+@media (max-width: 767px) {
+  /* Hide floating avatar on mobile — accessed via Trading.vue FAB or drawer */
+  .trading-agents-bot:not(.expanded) {
+    display: none !important;
+  }
+
+  /* Full-screen overlay when expanded */
+  .trading-agents-bot.expanded {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    height: 100dvh !important;
+    z-index: 2000 !important;
+    display: flex !important;
+    flex-direction: column;
+  }
+
+  .trading-agents-bot.expanded .bot-avatar {
+    display: none;
+  }
+
+  .trading-agents-bot.expanded .analysis-panel {
+    position: static !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Panel header */
+  .trading-agents-bot.expanded .panel-header {
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+    flex-shrink: 0;
+  }
+
+  .trading-agents-bot.expanded .panel-header h3 {
+    font-size: 17px;
+  }
+
+  /* Close button as 44x44 tap target */
+  .trading-agents-bot.expanded .header-actions .el-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Scrollable content */
+  .trading-agents-bot.expanded .panel-content {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 16px;
+    min-height: 0;
+  }
+
+  /* Stock input full-width */
+  .trading-agents-bot.expanded .stock-input-section {
+    margin-bottom: 12px;
+  }
+
+  .trading-agents-bot.expanded .input-group {
+    width: 100%;
+  }
+
+  /* Quick select chips horizontal scroll */
+  .trading-agents-bot.expanded .quick-select {
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    flex-wrap: nowrap;
+  }
+  .trading-agents-bot.expanded .quick-select::-webkit-scrollbar { display: none; }
+
+  .trading-agents-bot.expanded .stock-tag {
+    flex-shrink: 0;
+    min-height: 36px;
+    padding: 6px 14px;
+    touch-action: manipulation;
+  }
+
+  /* Agent cards 2-column on mobile */
+  .trading-agents-bot.expanded .agents-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .trading-agents-bot.expanded .agent-card {
+    padding: 10px;
+    min-height: 44px;
+  }
+
+  /* Chat messages full-width */
+  .trading-agents-bot.expanded .chat-messages {
+    padding: 8px;
+  }
+
+  .trading-agents-bot.expanded .chat-message {
+    max-width: 90%;
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+
+  /* Fixed bottom chat input */
+  .trading-agents-bot.expanded .chat-input-section {
+    position: sticky;
+    bottom: 0;
+    background: inherit;
+    padding: 10px 16px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    flex-shrink: 0;
+  }
+
+  /* Send button 48px */
+  .trading-agents-bot.expanded .chat-input-section .el-button {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  /* Analysis result cards full width */
+  .trading-agents-bot.expanded .analysis-result .result-card {
+    width: 100%;
+  }
+
+  /* Touch optimization */
+  .trading-agents-bot.expanded * {
+    touch-action: manipulation;
+  }
+
+  .trading-agents-bot.expanded .el-button {
+    min-height: 44px;
+  }
+
+  /* Trade suggestion cards */
+  .trading-agents-bot.expanded .trade-suggestion {
+    width: 100%;
+    padding: 12px 16px;
+    border-radius: var(--radius-md);
+  }
+
+  .trading-agents-bot.expanded .trade-suggestion .confirm-btn {
+    width: 100%;
+    min-height: 48px;
+    font-size: 15px;
+    font-weight: 600;
+  }
 }
 </style>

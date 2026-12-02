@@ -8,8 +8,9 @@ class WebSocketService {
     this.ws = null
     this.reconnectTimer = null
     this.reconnectAttempts = 0
-    this.maxReconnectAttempts = 5
-    this.reconnectDelay = 3000
+    this.maxReconnectAttempts = 12
+    this.baseReconnectDelay = 1000
+    this.maxReconnectDelay = 30000
     this.subscribers = new Map() // symbol -> Set of callbacks
     this.isConnecting = false
     this.isConnected = false
@@ -204,13 +205,20 @@ class WebSocketService {
     }
 
     this.reconnectAttempts++
-    console.log(`尝试重连 WebSocket (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`)
+    const exponentialDelay = Math.min(
+      this.baseReconnectDelay * (2 ** (this.reconnectAttempts - 1)),
+      this.maxReconnectDelay
+    )
+    const jitter = Math.floor(Math.random() * 500)
+    const delay = exponentialDelay + jitter
+
+    console.log(`尝试重连 WebSocket (${this.reconnectAttempts}/${this.maxReconnectAttempts})，${delay}ms 后重试...`)
 
     this.reconnectTimer = setTimeout(() => {
       this.connect().catch(error => {
         console.error('重连失败:', error)
       })
-    }, this.reconnectDelay)
+    }, delay)
   }
 
   /**

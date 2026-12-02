@@ -58,6 +58,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { createChart, ColorType } from 'lightweight-charts'
+import { itemToUnixSeconds } from '@/utils/tvTime'
 
 const props = defineProps({
   symbol: {
@@ -144,8 +145,8 @@ function initChart() {
       width: chartContainer.value.clientWidth,
       height: parseInt(props.chartHeight),
       layout: {
-        background: { color: '#0a0a0a' },
-        textColor: '#d1d4dc',
+        background: { color: '#ffffff' },
+        textColor: '#1f2937',
         fontSize: 12,
       },
       grid: {
@@ -231,27 +232,31 @@ function updateChart() {
 
   const klineData = props.data.kline
 
-  // 转换K线数据
-  const candleData = klineData.map(item => ({
-    time: new Date(item.timestamp).getTime() / 1000,
-    open: Number(item.open),
-    high: Number(item.high),
-    low: Number(item.low),
-    close: Number(item.close),
-  })).filter(item => !isNaN(item.open))
+  // Robustly convert time from any field/format to Unix seconds
+  const candleData = klineData.map(item => {
+    const time = itemToUnixSeconds(item)
+    if (!time) return null
+    return {
+      time,
+      open: Number(item.open),
+      high: Number(item.high),
+      low: Number(item.low),
+      close: Number(item.close),
+    }
+  }).filter(item => item && !isNaN(item.open))
 
-  // 转换成交量数据
-  const volumeData = klineData.map((item, idx) => {
+  const volumeData = klineData.map(item => {
+    const time = itemToUnixSeconds(item)
+    if (!time) return null
     const close = Number(item.close)
     const open = Number(item.open)
     const volume = Number(item.volume)
-    
     return {
-      time: new Date(item.timestamp).getTime() / 1000,
+      time,
       value: volume,
       color: close >= open ? 'rgba(38, 166, 154, 0.5)' : 'rgba(239, 83, 80, 0.5)'
     }
-  })
+  }).filter(Boolean)
 
   // 设置数据
   candlestickSeries.value.setData(candleData)
@@ -293,7 +298,7 @@ function updateIndicators() {
           return null
         }
         return {
-          time: new Date(klineData[index].timestamp).getTime() / 1000,
+          time: itemToUnixSeconds(klineData[index]),
           value: parseFloat(value)
         }
       }).filter(item => item !== null)
@@ -397,18 +402,10 @@ function addCustomAuxiliaryLine(lineName, lineConfig) {
       if (isNaN(value)) return null
       
       // 处理时间戳
-      let time
-      if (typeof item.time === 'number') {
-        // 如果是秒级时间戳，直接使用；如果是毫秒级，转换为秒
-        time = item.time > 10000000000 ? Math.floor(item.time / 1000) : item.time
-      } else if (item.time instanceof Date) {
-        time = Math.floor(item.time.getTime() / 1000)
-      } else {
-        time = Math.floor(new Date(item.time).getTime() / 1000)
-      }
-      
+      const time = itemToUnixSeconds(item)
+      if (!time) return null
       return { time, value }
-    }).filter(item => item !== null)
+    }).filter(Boolean)
 
     if (lineData.length === 0) {
       console.warn('辅助线数据转换后为空:', lineName)
@@ -443,7 +440,7 @@ function addBollingerBands(klineData) {
     const upperData = props.auxiliaryData.bb_upper.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -466,7 +463,7 @@ function addBollingerBands(klineData) {
     const middleData = props.auxiliaryData.bb_middle.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -488,7 +485,7 @@ function addBollingerBands(klineData) {
     const lowerData = props.auxiliaryData.bb_lower.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -513,7 +510,7 @@ function addSupportResistance(klineData) {
     const supportData = props.auxiliaryData.support.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -536,7 +533,7 @@ function addSupportResistance(klineData) {
     const resistanceData = props.auxiliaryData.resistance.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -561,7 +558,7 @@ function addTrendLines(klineData) {
     const trendUpData = props.auxiliaryData.trend_up.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -584,7 +581,7 @@ function addTrendLines(klineData) {
     const trendDownData = props.auxiliaryData.trend_down.map((value, index) => {
       if (value === null || isNaN(value)) return null
       return {
-        time: new Date(klineData[index].timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineData[index]),
         value: Number(value)
       }
     }).filter(item => item !== null)
@@ -616,7 +613,7 @@ function updateSignals() {
       if (!klineItem) return null
 
       return {
-        time: new Date(klineItem.timestamp).getTime() / 1000,
+        time: itemToUnixSeconds(klineItem),
         position: signal.type === 'buy' ? 'belowBar' : 'aboveBar',
         color: signal.type === 'buy' ? '#26a69a' : '#ef5350',
         shape: 'circle',
@@ -654,7 +651,7 @@ function handleResize() {
 <style scoped>
 .enhanced-kline-container {
   width: 100%;
-  background: #0a0a0a;
+  background: #ffffff;
   border-radius: 8px;
   overflow: hidden;
 }

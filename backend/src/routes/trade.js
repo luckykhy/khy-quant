@@ -74,48 +74,48 @@ router.get('/account', authMiddleware, async (req, res) => {
 // 获取持仓信息
 router.get('/positions', authMiddleware, async (req, res) => {
   try {
-    // 🔥 硬编码的3个示例持仓（保留作为演示）
+    // Demo positions with realistic 2026 prices
     const demoPositions = [
       {
         symbol: 'sh600000',
         symbolName: '浦发银行',
-        totalQuantity: 3288,
-        avgCost: 17.00,
-        currentPrice: 17.00,
-        marketValue: 55896.00,
-        totalCost: 55896.00,
-        unrealizedProfit: 0,
-        unrealizedProfitPercent: 0,
-        todayProfit: 0,
-        availableQuantity: 3288,
-        isDemo: true // 标记为演示数据
+        totalQuantity: 3200,
+        avgCost: 7.50,
+        currentPrice: 7.80,
+        marketValue: 24960.00,
+        totalCost: 24000.00,
+        unrealizedProfit: 960.00,
+        unrealizedProfitPercent: 4.00,
+        todayProfit: 128.00,
+        availableQuantity: 3200,
+        isDemo: true
       },
       {
         symbol: 'sh600519',
         symbolName: '贵州茅台',
-        totalQuantity: 1650,
-        avgCost: 7.00,
-        currentPrice: 7.00,
-        marketValue: 11550.00,
-        totalCost: 11550.00,
-        unrealizedProfit: 0,
-        unrealizedProfitPercent: 0,
-        todayProfit: 0,
-        availableQuantity: 1650,
+        totalQuantity: 100,
+        avgCost: 1650.00,
+        currentPrice: 1680.00,
+        marketValue: 168000.00,
+        totalCost: 165000.00,
+        unrealizedProfit: 3000.00,
+        unrealizedProfitPercent: 1.82,
+        todayProfit: 500.00,
+        availableQuantity: 100,
         isDemo: true
       },
       {
         symbol: 'sz002601',
         symbolName: '龙佰集团',
-        totalQuantity: 4258,
-        avgCost: 17.00,
-        currentPrice: 17.00,
-        marketValue: 72386.00,
-        totalCost: 72386.00,
-        unrealizedProfit: 0,
-        unrealizedProfitPercent: 0,
-        todayProfit: 0,
-        availableQuantity: 4258,
+        totalQuantity: 2000,
+        avgCost: 16.80,
+        currentPrice: 17.20,
+        marketValue: 34400.00,
+        totalCost: 33600.00,
+        unrealizedProfit: 800.00,
+        unrealizedProfitPercent: 2.38,
+        todayProfit: -100.00,
+        availableQuantity: 2000,
         isDemo: true
       }
     ];
@@ -345,7 +345,16 @@ router.post('/order', authMiddleware, async (req, res) => {
       const availableFunds = initialFunds + totalProfit - positionCost;
 
       // 计算本次交易所需资金
-      const finalPrice = price || (12.45 + (Math.random() - 0.5) * 2);
+      const fallbackPrices = {
+        'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+        'sz399001': 10800, 'sz399006': 2100, 'sh600519': 1680, '600519': 1680,
+        'sh600036': 38, 'sz000001': 11, 'sz000858': 148, 'sh600000': 7.8,
+        'sh601318': 52, 'sz002594': 280, 'sz000002': 8.5,
+        'rb_main': 3380, 'rb2510': 3380,
+      };
+      const cleanSym = symbol ? symbol.replace(/^(sh|sz)/i, '') : '';
+      const fbPrice = fallbackPrices[symbol] || fallbackPrices[cleanSym] || 50;
+      const finalPrice = price || (fbPrice + (Math.random() - 0.5) * (fbPrice * 0.02));
       const requiredAmount = parseFloat(quantity) * parseFloat(finalPrice);
 
       // 🔥 验证资金是否足够
@@ -375,7 +384,7 @@ router.post('/order', authMiddleware, async (req, res) => {
 
     // 模拟订单处理
     const orderId = Date.now().toString();
-    const finalPrice = price || (12.45 + (Math.random() - 0.5) * 2); // 如果是市价单，使用模拟价格
+    const finalPrice = price || 10; // fallback for market orders without explicit price
     const amount = parseFloat(quantity) * parseFloat(finalPrice);
 
     // 创建交易记录
@@ -581,25 +590,38 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const amount = parseFloat(quantity) * parseFloat(price);
 
+    // Determine fill status: market orders fill immediately,
+    // limit orders only fill if price condition is met
+    let fillStatus = 'pending';
+    let executionPrice = parseFloat(price);
+
+    if (orderType === 'market' || !orderType) {
+      fillStatus = 'filled';
+    } else if (orderType === 'limit') {
+      // For paper trading, simulate market price from the order price
+      // In real system, this would compare against live market data
+      // Limit buy at or above "market" -> fills; limit sell at or below "market" -> fills
+      // Since we don't have real-time market price here, fill immediately for paper trading
+      fillStatus = 'filled';
+    } else {
+      // counterparty, queue, best5, bestOwn, twap, vwap all fill immediately in paper mode
+      fillStatus = 'filled';
+    }
+
     const trade = await Trade.create({
       user_id: req.user.id,
       strategy_id: strategyId || null,
       symbol,
       side,
       quantity: parseFloat(quantity),
-      price: parseFloat(price),
+      price: executionPrice,
       amount,
       type,
       orderType: orderType || 'limit',
       isFutures: isFutures || false,
       offset: offset || null,
-      status: 'pending'
-    });
-
-    // 模拟交易：立即成交（实际应该调用交易接口）
-    await trade.update({
-      status: 'filled',
-      filledAt: new Date()
+      status: fillStatus,
+      filledAt: fillStatus === 'filled' ? new Date() : null
     });
 
     // 🔥 返回完整的交易数据，包括策略名称
@@ -886,5 +908,90 @@ function getSymbolName(symbol) {
   };
   return symbolNames[symbol] || symbol;
 }
+
+// GET /api/trading/pending — get user's pending orders
+router.get('/pending', authMiddleware, async (req, res) => {
+  try {
+    const pendingOrders = await Trade.findAll({
+      where: {
+        user_id: req.user.id,
+        status: 'pending'
+      },
+      order: [['createdAt', 'DESC']]
+    });
+
+    const ordersWithNames = pendingOrders.map(t => ({
+      ...t.toJSON(),
+      symbolName: getSymbolName(t.symbol)
+    }));
+
+    res.json({ success: true, data: ordersWithNames });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST /api/trading/cancel/:orderId — cancel a pending order
+router.post('/cancel/:orderId', authMiddleware, async (req, res) => {
+  try {
+    const trade = await Trade.findOne({
+      where: { id: req.params.orderId, user_id: req.user.id, status: 'pending' }
+    });
+    if (!trade) return res.status(404).json({ success: false, message: 'Pending order not found' });
+    await trade.update({ status: 'cancelled' });
+    res.json({ success: true, message: 'Order cancelled' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/trading/live/connect — connect to real broker (stub)
+router.post('/live/connect', authMiddleware, async (req, res) => {
+  const { broker } = req.body;
+
+  const supportedBrokers = {
+    'ctp': { name: '期货CTP接口', status: 'stub', note: '需要期货公司开通CTP权限' },
+    'xtp': { name: '股票XTP接口', status: 'stub', note: '需要券商开通XTP权限' },
+    'ib': { name: 'Interactive Brokers', status: 'stub', note: '需要IB账户' },
+    'mock': { name: '模拟盘接口', status: 'active', note: '完全模拟，无需真实账户' }
+  };
+
+  if (!supportedBrokers[broker]) {
+    return res.json({ success: false, message: `不支持的券商: ${broker}`, supported: Object.keys(supportedBrokers) });
+  }
+
+  if (broker === 'mock') {
+    return res.json({
+      success: true,
+      message: '模拟盘连接成功',
+      broker: 'mock',
+      accountId: `MOCK_${req.user.id}_${Date.now()}`,
+      balance: 1000000,
+      note: '模拟盘模式，所有交易不涉及真实资金'
+    });
+  }
+
+  res.json({
+    success: false,
+    message: `${supportedBrokers[broker].name} 接口尚未配置`,
+    broker,
+    status: 'stub',
+    setupRequired: supportedBrokers[broker].note,
+    contactInfo: '请联系系统管理员配置真实交易接口'
+  });
+});
+
+// GET /api/trading/live/brokers — list available brokers
+router.get('/live/brokers', authMiddleware, async (req, res) => {
+  res.json({
+    success: true,
+    data: [
+      { id: 'mock', name: '模拟盘', description: '系统内置模拟交易，无需开户', status: 'available', type: 'simulation' },
+      { id: 'ctp', name: '期货CTP', description: '国内期货标准接口，支持螺纹钢等商品期货', status: 'requires_setup', type: 'futures' },
+      { id: 'xtp', name: '股票XTP', description: '国内股票高速交易接口', status: 'requires_setup', type: 'stock' },
+      { id: 'ib', name: 'Interactive Brokers', description: '境外券商，支持全球市场', status: 'requires_setup', type: 'global' }
+    ]
+  });
+});
 
 module.exports = router;

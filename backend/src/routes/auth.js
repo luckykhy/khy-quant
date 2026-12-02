@@ -202,6 +202,12 @@ router.post('/login', [
       }
     });
 
+    // Trigger daily instrument sync on first login of the day
+    try {
+      const instrumentSyncService = require('../services/instrumentSyncService');
+      instrumentSyncService.onLogin().catch(() => {});
+    } catch { /* ignore */ }
+
     // 生成token
     const token = generateToken(user.id);
 

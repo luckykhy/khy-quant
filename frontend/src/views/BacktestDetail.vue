@@ -568,7 +568,7 @@ function formatDateTime(dateStr) {
   text-align: center;
   padding: 15px;
   background: #f8f9fa;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .metric-label {

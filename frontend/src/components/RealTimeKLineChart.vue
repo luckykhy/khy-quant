@@ -54,6 +54,7 @@
 import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
 import { createChart, ColorType } from 'lightweight-charts'
+import { itemToUnixSeconds } from '@/utils/tvTime'
 import axios from 'axios'
 
 const props = defineProps({
@@ -233,7 +234,17 @@ const fetchRealKLineData = async () => {
 // 生成模拟数据
 const generateMockData = () => {
   const klineData = []
-  const basePrice = props.symbol.includes('300') ? 4200 : 12.45
+  const priceMap = {
+    'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+    'sz399001': 10800, '399001': 10800, 'sz399006': 2100, '399006': 2100,
+    'sh600519': 1680, '600519': 1680, 'sh600036': 38, '600036': 38,
+    'sz000001': 11, 'sz000858': 148, '000858': 148,
+    'sh600000': 7.8, '600000': 7.8, 'sh601318': 52, '601318': 52,
+    'sz002594': 280, '002594': 280, 'sz000002': 8.5, '000002': 8.5,
+    'rb_main': 3380, 'rb2510': 3380,
+  }
+  const clean = props.symbol ? props.symbol.replace(/^(sh|sz)/i, '') : ''
+  const basePrice = priceMap[props.symbol] || priceMap[clean] || 50
   let currentPrice = basePrice
   
   for (let i = 0; i < 100; i++) {
@@ -300,8 +311,8 @@ const initChart = async () => {
       width: chartContainer.value.clientWidth,
       height: props.height,
       layout: {
-        background: { type: ColorType.Solid, color: '#0a0a0a' },
-        textColor: '#d1d4dc',
+        background: { type: ColorType.Solid, color: '#ffffff' },
+        textColor: '#1f2937',
       },
       grid: {
         vertLines: { color: '#2a2e39' },
@@ -428,16 +439,23 @@ const updateChart = async () => {
     if (chartType.value === 'candlestick') {
       // 更新K线数据
       if (candlestickSeries.value) {
-        candlestickSeries.value.setData(data.kline)
+        const candleData = data.kline.map(item => ({
+          time: itemToUnixSeconds(item),
+          open: item.open,
+          high: item.high,
+          low: item.low,
+          close: item.close
+        })).filter(d => !isNaN(d.time))
+        candlestickSeries.value.setData(candleData)
       }
 
       // 更新成交量数据
       if (volumeSeries.value) {
         const volumeData = data.kline.map(item => ({
-          time: item.time,
+          time: itemToUnixSeconds(item),
           value: item.volume,
           color: item.close >= item.open ? '#ef535080' : '#26a69a80'
-        }))
+        })).filter(d => !isNaN(d.time))
         volumeSeries.value.setData(volumeData)
       }
 
@@ -447,9 +465,9 @@ const updateChart = async () => {
       // 更新分时线数据
       if (lineSeries.value) {
         const lineData = data.kline.map(item => ({
-          time: item.time,
+          time: itemToUnixSeconds(item),
           value: item.close
-        }))
+        })).filter(d => !isNaN(d.time))
         lineSeries.value.setData(lineData)
       }
     }
@@ -499,7 +517,7 @@ const updateIndicators = (data) => {
         .map((value, idx) => {
           if (value === null || value === undefined || value === '-') return null
           return {
-            time: data.kline[idx].time,
+            time: itemToUnixSeconds(data.kline[idx]),
             value: typeof value === 'number' ? value : parseFloat(value),
           }
         })
@@ -590,7 +608,7 @@ onUnmounted(() => {
 .realtime-kline-chart {
   width: 100%;
   height: 100%;
-  background: #0a0a0a;
+  background: #ffffff;
   border-radius: 4px;
   overflow: hidden;
   display: flex;
@@ -725,7 +743,7 @@ onUnmounted(() => {
 .chart-container {
   flex: 1;
   width: 100%;
-  background: #0a0a0a;
+  background: #ffffff;
   position: relative;
 }
 

@@ -12,6 +12,11 @@
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix --ignore-path .gitignore"
   },
   "dependencies": {
+    "@capacitor/android": "^8.3.0",
+    "@capacitor/cli": "^8.3.0",
+    "@capacitor/core": "^8.3.0",
+    "@capacitor/splash-screen": "^8.0.1",
+    "@capacitor/status-bar": "^8.0.2",
     "@element-plus/icons-vue": "^2.3.1",
     "axios": "^1.6.5",
     "element-plus": "^2.5.4",
@@ -25,6 +30,7 @@
     "@vitejs/plugin-vue": "^5.0.3",
     "sass": "^1.69.7",
     "terser": "^5.46.0",
+    "typescript": "^6.0.2",
     "vite": "^5.0.11"
   }
 }

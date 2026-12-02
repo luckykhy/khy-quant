@@ -31,15 +31,11 @@
         </el-select>
       </div>
 
-      <!-- 移动端标的选择器 - 右上角 -->
-      <MobileSymbolSelector
-        v-if="isMobile"
-        :current-symbol="selectedSymbol"
-        :symbols="safeSymbolList"
-        :loading="loadingSymbols"
-        @select="onSymbolChange"
-        class="mobile-symbol-selector-wrapper"
-      />
+      <!-- Mobile symbol quick-select -->
+      <div v-if="isMobile" class="mobile-symbol-chip" @click="showMobileSymbolPicker = true">
+        <span>{{ currentStock.code }}</span>
+        <el-icon :size="14"><ArrowDown /></el-icon>
+      </div>
 
       <!-- 移动端紧凑布局 -->
       <div class="current-stock" :class="{ 'mobile': isMobile }">
@@ -54,6 +50,17 @@
         </span>
       </div>
       
+      <!-- Replay mode toggle -->
+      <el-button
+        v-if="!isMobile"
+        :type="isReplayMode ? 'warning' : ''"
+        size="small"
+        @click="toggleReplayMode"
+        style="margin-left: 12px;"
+      >
+        {{ isReplayMode ? 'Exit Replay' : 'Replay' }}
+      </el-button>
+
       <!-- 移动端隐藏详细信息 -->
       <div class="stock-details" v-if="!isMobile">
         <span class="detail-item">开: <span class="value">{{ currentStock.open }}</span></span>
@@ -109,6 +116,77 @@
           </div>
         </div>
 
+        <!-- Replay mode control bar -->
+        <transition name="slide-down">
+          <div v-if="isReplayMode" class="replay-control-bar">
+            <!-- Left: config -->
+            <div class="replay-config">
+              <el-button
+                type="warning"
+                size="small"
+                @click="toggleReplayMode"
+              >
+                Exit Replay
+              </el-button>
+              <el-date-picker
+                v-model="replayStartDate"
+                type="date"
+                placeholder="Start date"
+                value-format="YYYY-MM-DD"
+                size="small"
+                style="width: 140px;"
+              />
+              <el-select v-model="replayStrategy" placeholder="Strategy (optional)" size="small" style="width: 150px;" clearable>
+                <el-option
+                  v-for="s in replayStrategyList"
+                  :key="s.id || s.type"
+                  :label="s.name"
+                  :value="s.id || s.type"
+                />
+              </el-select>
+              <el-button type="primary" size="small" @click="startReplay" :loading="replayLoading">
+                Start
+              </el-button>
+            </div>
+
+            <!-- Center: playback controls (only show after session started) -->
+            <div v-if="replaySessionId" class="replay-controls">
+              <el-button size="small" @click="replayStep(1)" :disabled="replayIndex <= 0">+1</el-button>
+              <el-button
+                :type="replayPlaying ? 'warning' : 'primary'"
+                size="small"
+                @click="replayPlaying ? pauseReplay() : playReplay()"
+              >
+                {{ replayPlaying ? 'Pause' : 'Play' }}
+              </el-button>
+              <el-button size="small" @click="replayStep(10)">+10</el-button>
+              <el-select v-model="replaySpeed" size="small" style="width: 80px;">
+                <el-option label="0.5x" :value="2000" />
+                <el-option label="1x" :value="1000" />
+                <el-option label="2x" :value="500" />
+                <el-option label="5x" :value="200" />
+                <el-option label="10x" :value="100" />
+              </el-select>
+              <span class="replay-info">
+                {{ replayCurrentDate }} | {{ replayProgress }}% |
+                <span style="color:#67c23a;">Buy: {{ replayBuyCount }}</span> /
+                <span style="color:#f56c6c;">Sell: {{ replaySellCount }}</span>
+              </span>
+            </div>
+
+            <!-- Right: account -->
+            <div v-if="replaySessionId" class="replay-account">
+              <span>Cash: <b style="color:#409eff;">{{ replayCash.toLocaleString() }}</b></span>
+              <span style="margin-left:12px;">
+                Return:
+                <b :style="{color: replayReturn >= 0 ? '#67c23a' : '#f56c6c'}">
+                  {{ replayReturn >= 0 ? '+' : '' }}{{ replayReturn.toFixed(2) }}%
+                </b>
+              </span>
+            </div>
+          </div>
+        </transition>
+
         <!-- 新的简洁交易界面 -->
         <div class="unified-interface-container">
           <SimpleTradingInterface
@@ -120,6 +198,8 @@
             :loaded-strategy="loadedStrategy"
             :current-price="currentStock.price"
             :available-funds="accountInfo.availableFunds"
+            :replay-data="isReplayMode ? replayChartData : null"
+            :replay-signals="replaySignals"
             @contract-change="handleContractChange"
             @period-change="handlePeriodChange"
             @signal-loaded="handleSignalLoaded"
@@ -129,39 +209,126 @@
           />
         </div>
 
-        <!-- 副图指标 -->
-        <div class="sub-charts">
-          <div class="volume-chart">
-            <!-- 成交量图表 -->
-          </div>
-          <div class="indicator-chart" v-if="selectedIndicators && selectedIndicators.length > 1">
-            <!-- 技术指标图表 -->
-          </div>
-        </div>
+        <!-- Sub-charts removed — Bollinger Bands now overlaid on main chart -->
       </div>
     </div>
 
-    <!-- 移动端：浮动交易按钮 -->
-    <button 
-      v-if="isMobile && drawerState !== 'expanded'" 
-      class="floating-trade-btn"
-      @click="openTradeDrawer"
+    <!-- Mobile: FAB trade button (bottom-right) -->
+    <button
+      v-if="isMobile && !mobileDrawerOpen"
+      class="mobile-fab-trade"
+      @click="mobileDrawerOpen = true"
     >
       <el-icon :size="24"><TrendCharts /></el-icon>
-      <span>交易</span>
     </button>
 
-    <!-- 移动端：底部抽屉式交易面板 -->
-    <BottomDrawer v-if="isMobile" v-model="drawerState">
-      <div class="mobile-trading-panel">
-        <h3 style="margin: 0 0 16px 0; color: #fff;">快速交易</h3>
-        <ModernTradingPanel
-          :current-symbol="selectedSymbol"
-          :current-price="currentStock.price"
-          :available-funds="accountInfo.availableFunds"
-        />
-      </div>
-    </BottomDrawer>
+    <!-- Mobile: FAB bot button (bottom-left) -->
+    <button
+      v-if="isMobile"
+      class="mobile-fab-bot"
+      @click="$emit('open-bot')"
+    >
+      <el-icon :size="20">
+        <ChatDotRound />
+      </el-icon>
+    </button>
+
+    <!-- Mobile: Symbol picker overlay -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="showMobileSymbolPicker" class="mobile-symbol-overlay" @click.self="showMobileSymbolPicker = false">
+          <div class="mobile-symbol-sheet">
+            <div class="sheet-handle" />
+            <h3 class="sheet-title">Select Symbol</h3>
+            <input
+              v-model="symbolSearchQuery"
+              class="sheet-search"
+              placeholder="Search code or name..."
+            />
+            <div class="sheet-list">
+              <div
+                v-for="s in filteredMobileSymbols"
+                :key="s.code"
+                class="sheet-symbol-item"
+                :class="{ active: s.code === selectedSymbol }"
+                @click="onSymbolChange(s.code); showMobileSymbolPicker = false"
+              >
+                <span class="sym-code">{{ s.code }}</span>
+                <span class="sym-name">{{ s.name }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <!-- Mobile: Bottom drawer -->
+    <Teleport to="body">
+      <Transition name="slide-up">
+        <div v-if="isMobile && mobileDrawerOpen" class="mobile-drawer-overlay" @click.self="mobileDrawerOpen = false">
+          <div
+            class="mobile-bottom-drawer"
+            :style="{ height: mobileDrawerHeight + 'vh' }"
+            @touchstart="onDrawerTouchStart"
+            @touchmove="onDrawerTouchMove"
+            @touchend="onDrawerTouchEnd"
+          >
+            <div class="drawer-drag-handle" />
+            <div class="drawer-content">
+              <div class="drawer-section">
+                <h3 class="drawer-section-title">Quick Trade — {{ currentStock.code }}</h3>
+                <div class="drawer-price-row">
+                  <span class="drawer-price" :class="getPriceClass(currentStock.change)">{{ currentStock.price || '--' }}</span>
+                  <span class="drawer-change" :class="getPriceClass(currentStock.change)">
+                    {{ currentStock.change > 0 ? '+' : '' }}{{ currentStock.changePercent || '0' }}%
+                  </span>
+                </div>
+              </div>
+              <div class="drawer-section">
+                <div class="drawer-order-type">
+                  <button
+                    class="order-type-btn"
+                    :class="{ active: mobileOrderSide === 'buy' }"
+                    @click="mobileOrderSide = 'buy'"
+                  >Buy</button>
+                  <button
+                    class="order-type-btn sell"
+                    :class="{ active: mobileOrderSide === 'sell' }"
+                    @click="mobileOrderSide = 'sell'"
+                  >Sell</button>
+                </div>
+                <div class="drawer-input-row">
+                  <label>Price</label>
+                  <input v-model.number="mobileOrderPrice" type="number" class="drawer-input" :placeholder="String(currentStock.price || 0)" />
+                </div>
+                <div class="drawer-input-row">
+                  <label>Quantity</label>
+                  <input v-model.number="mobileOrderQty" type="number" class="drawer-input" placeholder="100" />
+                </div>
+                <div class="drawer-quick-qty">
+                  <button v-for="pct in [25, 50, 75, 100]" :key="pct" class="quick-qty-btn" @click="setQuickQty(pct)">{{ pct }}%</button>
+                </div>
+                <button
+                  class="drawer-submit-btn"
+                  :class="mobileOrderSide"
+                  @click="submitMobileOrder"
+                >
+                  {{ mobileOrderSide === 'buy' ? 'Buy' : 'Sell' }} {{ mobileOrderQty || 0 }} shares
+                </button>
+              </div>
+
+              <!-- Positions panel (swipe up to reveal) -->
+              <div class="drawer-section" v-if="mobileDrawerHeight >= 70">
+                <h3 class="drawer-section-title">Positions</h3>
+                <div class="drawer-positions-placeholder">
+                  <span style="color: #888; font-size: 13px;">No open positions</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- 桌面端：底部状态栏 -->
     <div class="bottom-status" v-if="!isMobile">
@@ -189,13 +356,10 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, Loading, DArrowLeft, DArrowRight, TrendCharts } from '@element-plus/icons-vue'
+import { Refresh, Loading, DArrowLeft, DArrowRight, TrendCharts, ArrowDown, ChatDotRound } from '@element-plus/icons-vue'
 import SimpleTradingInterface from '@/components/SimpleTradingInterface.vue'
 import IntelligentStrategySelector from '@/components/IntelligentStrategySelector.vue'
-import MobileStrategySelector from '@/components/MobileStrategySelector.vue'
-import MobileSymbolSelector from '@/components/MobileSymbolSelector.vue'
-import BottomDrawer from '@/components/BottomDrawer.vue'
-import ModernTradingPanel from '@/components/ModernTradingPanel.vue'
+// Mobile components removed — using inline implementations
 import { useStrategyStore } from '@/stores/strategyStore'
 import { executeStrategy } from '@/api/strategy'
 import request from '@/utils/request'
@@ -209,15 +373,67 @@ const router = useRouter()
 // 响应式布局管理器
 const { isMobile, isTablet, isDesktop, isPortrait, isLandscape, viewportMode, getMobileConfig } = useResponsive()
 
-// 底部抽屉状态 - 默认为collapsed状态,通过浮动按钮打开
+// Bottom drawer state (legacy, kept for compat)
 const drawerState = ref('collapsed')
 
-// 打开交易抽屉
-const openTradeDrawer = () => {
-  drawerState.value = 'peek'
+// Mobile bottom drawer
+const mobileDrawerOpen = ref(false)
+const mobileDrawerHeight = ref(40) // 40vh default, expandable to 80vh
+const mobileOrderSide = ref('buy')
+const mobileOrderPrice = ref(null)
+const mobileOrderQty = ref(100)
+const showMobileSymbolPicker = ref(false)
+const symbolSearchQuery = ref('')
+
+// Filtered symbols for mobile picker
+const filteredMobileSymbols = computed(() => {
+  const q = symbolSearchQuery.value.toLowerCase()
+  const list = safeSymbolList.value
+  if (!q) return list.slice(0, 50) // limit for performance
+  return list.filter(s => s.code.toLowerCase().includes(q) || (s.name && s.name.toLowerCase().includes(q))).slice(0, 50)
+})
+
+// Drawer drag handling
+let drawerTouchStartY = 0
+let drawerTouchStartHeight = 0
+
+const onDrawerTouchStart = (e) => {
+  drawerTouchStartY = e.touches[0].clientY
+  drawerTouchStartHeight = mobileDrawerHeight.value
 }
 
-// 移动端策略选择器状态
+const onDrawerTouchMove = (e) => {
+  const dy = drawerTouchStartY - e.touches[0].clientY
+  const dvh = (dy / window.innerHeight) * 100
+  mobileDrawerHeight.value = Math.max(30, Math.min(85, drawerTouchStartHeight + dvh))
+}
+
+const onDrawerTouchEnd = () => {
+  // Snap to 40 or 80
+  if (mobileDrawerHeight.value > 60) {
+    mobileDrawerHeight.value = 80
+  } else {
+    mobileDrawerHeight.value = 40
+  }
+}
+
+const setQuickQty = (pct) => {
+  const maxQty = Math.floor(accountInfo.value.availableFunds / (mobileOrderPrice.value || currentStock.value.price || 1))
+  mobileOrderQty.value = Math.floor(maxQty * pct / 100 / 100) * 100 // round to 100
+}
+
+const submitMobileOrder = () => {
+  const price = mobileOrderPrice.value || currentStock.value.price
+  handleOrderPlaced({
+    type: mobileOrderSide.value,
+    price,
+    volume: mobileOrderQty.value,
+    symbol: selectedSymbol.value
+  })
+  mobileDrawerOpen.value = false
+}
+
+// Mobile strategy selector state
 const showMobileStrategySelector = ref(false)
 
 // 账户信息
@@ -338,6 +554,7 @@ const loadingSignals = ref(false) // 是否正在加载信号
 // K线图数据（适配StrategyKLineChart格式）
 const chartData = ref({
   kline: [],
+  isMock: false,
   indicators: {
     ma5: [],
     ma10: [],
@@ -884,7 +1101,7 @@ function generateTestSignalsForStrategyChart(strategyName, count = 6) {
     const signalType = i % 2 === 0 ? 'buy' : 'sell'
     
     // 生成合理的价格
-    const basePrice = 4200
+    const basePrice = 4660
     const priceVariation = (Math.random() - 0.5) * 100
     const signalPrice = basePrice + priceVariation
     
@@ -1139,7 +1356,9 @@ function handleStrategySelected(strategy) {
     
     // 如果策略有代码，尝试执行获取信号
     if (strategy.code) {
-      loadStrategySignals(strategy, selectedSymbol.value).catch(console.error)
+      loadStrategySignals(strategy, selectedSymbol.value).catch((error) => {
+        console.error('自动刷新策略信号失败:', error)
+      })
     }
     
     ElMessage.success(`已选择策略: ${strategy.name}`)
@@ -1441,7 +1660,7 @@ async function loadSymbolList(forceRefresh = false) {
 
 // 生成模拟市场数据（适配StrategyKLineChart格式）
 function generateMockMarketData(symbol) {
-  const basePrice = symbol.includes('300') ? 4200 : 12.45
+  const basePrice = symbol.includes('300') ? 4660 : 15
   const change = (Math.random() - 0.5) * (basePrice * 0.02)
   const current = basePrice + change
   
@@ -1507,7 +1726,7 @@ async function generateKLineData(symbol) {
 // 本地生成K线数据（备用方案）
 function generateLocalKLineData(symbol) {
   const klineData = []
-  const basePrice = symbol.includes('300') ? 4200 : 12.45
+  const basePrice = symbol.includes('300') ? 4660 : 15
   let currentPrice = basePrice
   const now = Math.floor(Date.now() / 1000) // 秒级时间戳
   
@@ -1605,6 +1824,7 @@ async function loadMarketData(symbol) {
       // 更新图表数据
       chartData.value = {
         kline: klineData,
+        isMock: !!apiData.isMock,
         indicators: indicators
       }
       
@@ -1635,22 +1855,23 @@ async function loadMarketData(symbol) {
       // 如果API失败，降级到增强模拟数据
       console.warn('⚠️ API返回数据格式错误，使用增强模拟数据')
       console.log('API返回数据:', apiData)
-      const klineData = await generateKLineData(symbol) // 🔥 修复：添加await
+      const klineData = await generateKLineData(symbol)
       const indicators = calculateIndicators(klineData)
       chartData.value = {
         kline: klineData,
+        isMock: true,
         indicators: indicators
       }
       currentStock.value.dataSource = '增强模拟数据'
     }
-    
+
   } catch (error) {
-    console.error('❌ 加载市场数据失败，使用增强模拟数据:', error)
-    // 降级到增强模拟数据
-    const klineData = await generateKLineData(symbol) // 🔥 修复：添加await
+    console.warn('加载市场数据失败,静默降级到模拟数据:', error?.message)
+    const klineData = await generateKLineData(symbol)
     const indicators = calculateIndicators(klineData)
     chartData.value = {
       kline: klineData,
+      isMock: true,
       indicators: indicators
     }
     currentStock.value.dataSource = '增强模拟数据'
@@ -1821,7 +2042,9 @@ onMounted(async () => {
     if (loadedStrategy.value && loadedStrategy.value.id === strategy.id) {
       loadedStrategy.value = strategy
       // 重新加载信号
-      loadStrategySignals(strategy, selectedSymbol.value).catch(console.error)
+      loadStrategySignals(strategy, selectedSymbol.value).catch((error) => {
+        console.error('自动刷新策略信号失败:', error)
+      })
     }
   })
   
@@ -1833,14 +2056,168 @@ onMounted(async () => {
   })
 })
 
+// ===== Replay Mode =====
+const isReplayMode = ref(false)
+const replaySessionId = ref(null)
+const replayLoading = ref(false)
+const replayPlaying = ref(false)
+const replaySpeed = ref(1000)
+const replayStartDate = ref('2020-01-01')
+const replayStrategy = ref(null)
+const replayIndex = ref(0)
+const replayTotal = ref(0)
+const replayCurrentDate = ref('')
+const replayCash = ref(1000000)
+const replayInitialCash = ref(1000000)
+const replayBuyCount = ref(0)
+const replaySellCount = ref(0)
+const replayChartData = ref([])
+const replaySignals = ref([])
+const replayStrategyList = ref([])
+let replayTimer = null
+
+const replayProgress = computed(() =>
+  replayTotal.value > 0 ? Math.round(replayIndex.value / replayTotal.value * 100) : 0
+)
+const replayReturn = computed(() =>
+  replayInitialCash.value > 0 ? (replayCash.value - replayInitialCash.value) / replayInitialCash.value * 100 : 0
+)
+
+const loadReplayStrategyList = async () => {
+  try {
+    const res = await request.get('/strategies')
+    // Backend returns { success, data: { list, total } }
+    const list = res?.data?.list || res?.data || res || []
+    replayStrategyList.value = Array.isArray(list) ? list : []
+    console.log('Loaded replay strategies:', replayStrategyList.value.length)
+  } catch (e) {
+    console.error('Failed to load strategy list:', e)
+    replayStrategyList.value = []
+  }
+}
+
+const toggleReplayMode = async () => {
+  if (isReplayMode.value) {
+    stopReplay()
+    isReplayMode.value = false
+    replaySessionId.value = null
+    replayChartData.value = []
+    replaySignals.value = []
+  } else {
+    isReplayMode.value = true
+    await loadReplayStrategyList()
+  }
+}
+
+const startReplay = async () => {
+  if (!selectedSymbol.value) {
+    ElMessage.warning('Please select a symbol first')
+    return
+  }
+
+  replayLoading.value = true
+  replayChartData.value = []
+  replaySignals.value = []
+  replayBuyCount.value = 0
+  replaySellCount.value = 0
+  replayCash.value = 1000000
+  replayInitialCash.value = 1000000
+
+  try {
+    const res = await request.post('/replay/start', {
+      symbol: selectedSymbol.value,
+      startDate: replayStartDate.value,
+      period: currentPeriod.value === '1d' ? 'daily' : currentPeriod.value,
+      strategyId: replayStrategy.value
+    })
+
+    if (res.success) {
+      replaySessionId.value = res.sessionId
+      replayTotal.value = res.totalCandles
+      replayIndex.value = 0
+      ElMessage.success(`Replay ready: ${res.totalCandles} candles from ${res.startDate}`)
+      await replayStep(1)
+    }
+  } catch (e) {
+    ElMessage.error('Failed to start replay: ' + e.message)
+  } finally {
+    replayLoading.value = false
+  }
+}
+
+const replayStep = async (count = 1) => {
+  if (!replaySessionId.value) return
+
+  try {
+    const res = await request.get(`/replay/${replaySessionId.value}/next`, {
+      params: { count: Math.abs(count) }
+    })
+
+    if (res.success && res.candles?.length > 0) {
+      res.candles.forEach(candle => {
+        replayChartData.value.push(candle)
+      })
+
+      replayIndex.value = res.currentIndex
+      const lastCandle = res.candles[res.candles.length - 1]
+      replayCurrentDate.value = lastCandle?.date || lastCandle?.time || ''
+      replayCash.value = res.account?.cash || replayCash.value
+
+      if (res.signals) {
+        res.signals.forEach(signal => {
+          replaySignals.value.push(signal)
+          if (signal.type === 'buy') replayBuyCount.value++
+          if (signal.type === 'sell') replaySellCount.value++
+        })
+      }
+
+      // Trigger reactivity for chart component
+      replayChartData.value = [...replayChartData.value]
+
+      if (res.isFinished) {
+        pauseReplay()
+        ElMessage.success(`Replay finished! Return: ${replayReturn.value.toFixed(2)}%`)
+      }
+    }
+  } catch (e) {
+    console.error('Replay step failed:', e)
+  }
+}
+
+const playReplay = () => {
+  replayPlaying.value = true
+  replayTimer = setInterval(() => {
+    replayStep(1)
+  }, replaySpeed.value)
+}
+
+const pauseReplay = () => {
+  replayPlaying.value = false
+  if (replayTimer) { clearInterval(replayTimer); replayTimer = null }
+}
+
+const stopReplay = () => {
+  pauseReplay()
+  replaySessionId.value = null
+}
+
+watch(replaySpeed, () => {
+  if (replayPlaying.value) {
+    pauseReplay()
+    playReplay()
+  }
+})
+
 onUnmounted(() => {
   if (updateTimer) {
     clearInterval(updateTimer)
   }
-  
+
   if (strategyStatusTimer) {
     clearInterval(strategyStatusTimer)
   }
+
+  stopReplay()
 })
 </script>
 
@@ -2087,12 +2464,57 @@ onUnmounted(() => {
   gap: 8px;
 }
 
+/* Replay control bar */
+.replay-control-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  border-bottom: 1px solid #0f3460;
+  flex-wrap: wrap;
+}
+
+.replay-config {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.replay-info {
+  font-size: 12px;
+  color: #a0aec0;
+  margin-left: 8px;
+}
+
+.replay-account {
+  font-size: 13px;
+  color: #e2e8f0;
+  margin-left: auto;
+}
+
+.slide-down-enter-active, .slide-down-leave-active {
+  transition: all 0.3s ease;
+}
+.slide-down-enter-from, .slide-down-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
 /* 统一交易界面容器 */
 .unified-interface-container {
-  height: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
   background: #0d1421;
+  min-height: 0;
 }
 
 /* 底部状态栏 */
@@ -2611,56 +3033,309 @@ onUnmounted(() => {
     font-size: 13px;
   }
 }
-</style>
 
-
-/* 移动端标的选择器样式 */
-.mobile-symbol-selector-wrapper {
-  grid-column: 2 / 3;
-  grid-row: 1 / 2;
-  align-self: start;
-}
-
-/* 移动端浮动交易按钮 */
-.floating-trade-btn {
+/* ===== Mobile FABs ===== */
+.mobile-fab-trade {
   position: fixed;
   right: 16px;
-  bottom: 80px;
-  width: 64px;
-  height: 64px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   border: none;
   box-shadow: 0 4px 16px rgba(102, 126, 234, 0.4);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
   cursor: pointer;
-  z-index: 999;
-  transition: all 0.3s ease;
+  z-index: 800;
   color: white;
-  font-size: 12px;
+  touch-action: manipulation;
+}
+.mobile-fab-trade:active { transform: scale(0.92); }
+
+.mobile-fab-bot {
+  position: fixed;
+  left: 16px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #00b894, #00cec9);
+  border: none;
+  box-shadow: 0 4px 12px rgba(0, 184, 148, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 800;
+  color: white;
+  touch-action: manipulation;
+}
+.mobile-fab-bot:active { transform: scale(0.92); }
+
+/* ===== Mobile symbol chip (top bar) ===== */
+.mobile-symbol-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 16px;
+  padding: 6px 12px;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 44px;
+  touch-action: manipulation;
+}
+.mobile-symbol-chip:active { background: rgba(255, 255, 255, 0.15); }
+
+/* ===== Mobile symbol picker overlay ===== */
+.mobile-symbol-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 2000;
+  display: flex;
+  align-items: flex-end;
+}
+.mobile-symbol-sheet {
+  width: 100%;
+  max-height: 70vh;
+  background: #1a1a1a;
+  border-radius: 16px 16px 0 0;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+}
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  background: #555;
+  border-radius: 2px;
+  margin: 0 auto 12px;
+}
+.sheet-title {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.sheet-search {
+  width: 100%;
+  padding: 10px 14px;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  outline: none;
+  margin-bottom: 8px;
+  min-height: 44px;
+}
+.sheet-search::placeholder { color: #888; }
+.sheet-list {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.sheet-symbol-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  min-height: 48px;
+  touch-action: manipulation;
+}
+.sheet-symbol-item:active { background: rgba(255, 255, 255, 0.08); }
+.sheet-symbol-item.active { background: rgba(64, 158, 255, 0.12); }
+.sym-code { color: #409eff; font-family: monospace; font-weight: 600; font-size: 14px; }
+.sym-name { color: #ccc; font-size: 13px; }
+
+/* ===== Mobile bottom drawer ===== */
+.mobile-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 1500;
+  display: flex;
+  align-items: flex-end;
+}
+.mobile-bottom-drawer {
+  width: 100%;
+  background: #1a1a1a;
+  border-radius: 16px 16px 0 0;
+  transition: height 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.drawer-drag-handle {
+  width: 36px;
+  height: 4px;
+  background: #555;
+  border-radius: 2px;
+  margin: 10px auto 8px;
+  flex-shrink: 0;
+}
+.drawer-content {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+}
+.drawer-section {
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.drawer-section:last-child { border-bottom: none; }
+.drawer-section-title {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.drawer-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.drawer-price {
+  font-size: 28px;
+  font-weight: 700;
+  font-family: monospace;
+}
+.drawer-change {
+  font-size: 16px;
   font-weight: 600;
 }
-
-.floating-trade-btn:active {
-  transform: scale(0.95);
+.drawer-order-type {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-
-.floating-trade-btn:hover {
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
-  transform: translateY(-2px);
-}
-
-.floating-trade-btn .el-icon {
-  color: white;
-}
-
-.floating-trade-btn span {
-  color: white;
-  font-size: 12px;
+.order-type-btn {
+  flex: 1;
+  min-height: 44px;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 1px;
+  cursor: pointer;
+  background: #2a2a2a;
+  color: #888;
+  touch-action: manipulation;
 }
+.order-type-btn.active { background: #00aa00; color: #fff; }
+.order-type-btn.sell.active { background: #ff4444; color: #fff; }
+.drawer-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.drawer-input-row label {
+  color: #888;
+  font-size: 13px;
+  width: 60px;
+  flex-shrink: 0;
+}
+.drawer-input {
+  flex: 1;
+  padding: 10px 12px;
+  background: #2a2a2a;
+  border: 1px solid #444;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 15px;
+  min-height: 44px;
+  outline: none;
+}
+.drawer-input:focus { border-color: #409eff; }
+.drawer-quick-qty {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.quick-qty-btn {
+  flex: 1;
+  min-height: 36px;
+  border: 1px solid #444;
+  border-radius: 6px;
+  background: transparent;
+  color: #ccc;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.quick-qty-btn:active { background: rgba(255, 255, 255, 0.08); }
+.drawer-submit-btn {
+  width: 100%;
+  min-height: 48px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  color: #fff;
+  touch-action: manipulation;
+}
+.drawer-submit-btn.buy { background: #00aa00; }
+.drawer-submit-btn.sell { background: #ff4444; }
+.drawer-submit-btn:active { opacity: 0.85; }
+
+.drawer-positions-placeholder {
+  padding: 20px 0;
+  text-align: center;
+}
+
+/* Transition helpers */
+.fade-enter-active, .fade-leave-active { transition: opacity 0.25s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+.slide-up-enter-active, .slide-up-leave-active { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+.slide-up-enter-from, .slide-up-leave-to { opacity: 0; }
+.slide-up-enter-from .mobile-bottom-drawer,
+.slide-up-leave-to .mobile-bottom-drawer { transform: translateY(100%); }
+
+/* ===== Mobile chart full-screen override ===== */
+@media (max-width: 767px) {
+  .professional-trading {
+    touch-action: manipulation;
+  }
+
+  .unified-interface-container {
+    height: calc(100vh - 120px) !important;
+    flex: none !important;
+  }
+
+  /* Horizontal scrollable indicator chips */
+  .strategy-control-bar {
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .strategy-control-bar::-webkit-scrollbar { display: none; }
+
+  /* Hide FABs on desktop */
+  .mobile-fab-trade,
+  .mobile-fab-bot,
+  .mobile-symbol-chip {
+    display: flex;
+  }
+}
+
+@media (min-width: 768px) {
+  .mobile-fab-trade,
+  .mobile-fab-bot,
+  .mobile-symbol-chip,
+  .mobile-symbol-overlay,
+  .mobile-drawer-overlay {
+    display: none !important;
+  }
+}
+</style>

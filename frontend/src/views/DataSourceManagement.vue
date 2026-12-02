@@ -240,9 +240,8 @@ const testAData = async () => {
 
 <style scoped>
 .data-source-management {
-  padding: 24px;
-  max-width: 1200px;
-  margin: 0 auto;
+  padding: var(--content-padding);
+  width: 100%;
 }
 
 .page-header {
@@ -269,7 +268,7 @@ const testAData = async () => {
     rgba(139, 116, 96, 0.08) 0%, 
     rgba(205, 179, 139, 0.05) 100%);
   border: 2px solid rgba(139, 116, 96, 0.3);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 24px;
   margin-bottom: 24px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -404,7 +403,7 @@ const testAData = async () => {
   padding: 12px;
   background: rgba(255, 255, 255, 0.5);
   border: 1px solid rgba(139, 116, 96, 0.15);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition: all 0.3s ease;
 }
 
@@ -444,7 +443,7 @@ const testAData = async () => {
     rgba(115, 95, 75, 0.9) 100%);
   color: #f5f0e8;
   border: 1px solid rgba(139, 116, 96, 0.5);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -494,7 +493,7 @@ const testAData = async () => {
 
 .result-badge {
   padding: 4px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 12px;
   font-weight: 600;
   font-family: 'Microsoft YaHei', serif;
@@ -523,7 +522,7 @@ const testAData = async () => {
   gap: 12px;
   padding: 12px;
   background: rgba(255, 255, 255, 0.5);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   margin-bottom: 16px;
 }
 
@@ -563,7 +562,7 @@ const testAData = async () => {
   padding: 10px 12px;
   background: rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(139, 116, 96, 0.15);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   align-items: center;
   transition: all 0.2s ease;
@@ -641,7 +640,7 @@ const testAData = async () => {
 /* 使用说明 */
 .usage-info {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 24px;
   border: 1px solid #e5e7eb;
   margin-bottom: 24px;
@@ -669,7 +668,7 @@ const testAData = async () => {
 /* 测试日志 */
 .logs-section {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 24px;
   border: 1px solid #e5e7eb;
 }
@@ -691,7 +690,7 @@ const testAData = async () => {
 .btn-clear {
   padding: 6px 12px;
   border: 1px solid #e5e7eb;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: white;
   color: #6b7280;
   font-size: 13px;

@@ -57,11 +57,17 @@
             <el-icon><TrendCharts /></el-icon>
             {{ loadedStrategy ? '刷新策略' : '加载策略' }}
           </el-button>
-          <el-button 
-            @click="toggleMA" 
+          <el-button
+            @click="toggleMA"
             :type="showMA ? 'warning' : 'info'"
           >
             {{ showMA ? '隐藏均线' : '显示均线' }}
+          </el-button>
+          <el-button
+            @click="toggleBoll"
+            :type="showBoll ? 'warning' : 'info'"
+          >
+            {{ showBoll ? '隐藏布林' : '显示布林' }}
           </el-button>
           <el-button 
             @click="toggleAuxiliaryLines" 
@@ -483,6 +489,7 @@ import { useDataSource } from '@/services/dataSourceService.js'
 import { useStrategyStore } from '@/stores/strategyStore'
 import { getApiBaseUrl } from '@/config/api'
 import { ensureArray, addArrayWatchGuard, validateApiArrayField } from '@/utils/arrayGuards'
+import { normalizeKlineForTV, parseCrosshairTime } from '@/utils/tvTime'
 // 移动端适配导入
 import { useResponsive } from '@/composables/useResponsive'
 import { getChartOptions, getMobileCandlestickOptions } from '@/utils/mobileChartConfig'
@@ -553,6 +560,14 @@ export default {
     availableFunds: {
       type: Number,
       default: 100000
+    },
+    replayData: {
+      type: Array,
+      default: null
+    },
+    replaySignals: {
+      type: Array,
+      default: () => []
     }
   },
   emits: ['contract-change', 'period-change', 'signal-loaded', 'order-placed', 'navigate-to-backtest-analysis', 'price-update'],
@@ -713,6 +728,7 @@ export default {
     const showStrategyIndicator = ref(false)
     const showAuxiliaryLines = ref(true) // 🔥 新增：是否显示辅助线
     const showMA = ref(true) // 🔥 新增：是否显示均线
+    const showBoll = ref(true) // 🔥 新增：是否显示布林带
     
     // 🔥 新增：持仓面板相关
     const mockPositions = ref([])  // 改为空数组，从API加载
@@ -920,15 +936,57 @@ export default {
       return result
     }
     
+    // Bollinger Bands series refs
+    const bollUpperSeries = ref(null)
+    const bollMiddleSeries = ref(null)
+    const bollLowerSeries = ref(null)
+    const klineDataCache = ref([]) // Cache of normalized kline data for Boll recalc
+
+    // Calculate Bollinger Bands (period=20, stddev=2)
+    const calculateBollingerBands = (data, period = 20, stddev = 2) => {
+      const upper = []
+      const middle = []
+      const lower = []
+
+      for (let i = period - 1; i < data.length; i++) {
+        let sum = 0
+        for (let j = 0; j < period; j++) {
+          sum += data[i - j].close
+        }
+        const ma = sum / period
+
+        let sqSum = 0
+        for (let j = 0; j < period; j++) {
+          sqSum += Math.pow(data[i - j].close - ma, 2)
+        }
+        const std = Math.sqrt(sqSum / period)
+
+        middle.push({ time: data[i].time, value: ma })
+        upper.push({ time: data[i].time, value: ma + stddev * std })
+        lower.push({ time: data[i].time, value: ma - stddev * std })
+      }
+
+      return { upper, middle, lower }
+    }
+
+    // Chart container height helper — fill available space, never use fixed 500px
+    const getChartHeight = () => {
+      if (isMobile.value) return Math.floor(window.innerHeight * 0.6)
+      if (chartContainer.value) {
+        const h = chartContainer.value.clientHeight
+        if (h > 100) return h
+      }
+      // Fallback: calculate from parent
+      return Math.max(window.innerHeight - 200, 400)
+    }
+
     // 图表初始化
     const initChart = () => {
       if (!chartContainer.value) return
-      
+
       try {
         const width = chartContainer.value.clientWidth
-        const height = isMobile.value 
-          ? Math.floor(window.innerHeight * 0.6) 
-          : 500
+        const height = getChartHeight()
         
         // 使用移动端优化的配置
         const chartOptions = getChartOptions(isMobile.value, width, height)
@@ -980,7 +1038,39 @@ export default {
           lastValueVisible: false,
           priceScaleId: 'right'  // 🔥 使用和K线相同的价格刻度
         })
-        
+
+        // Bollinger Bands (BOLL 20,2) overlay
+        bollUpperSeries.value = chart.value.addLineSeries({
+          color: '#ff6b6b',
+          lineWidth: 1,
+          lineStyle: 2, // dashed
+          title: 'BOLL Upper',
+          priceLineVisible: false,
+          lastValueVisible: false,
+          priceScaleId: 'right',
+          crosshairMarkerVisible: false,
+        })
+        bollMiddleSeries.value = chart.value.addLineSeries({
+          color: '#ffd93d',
+          lineWidth: 1,
+          lineStyle: 2,
+          title: 'BOLL Mid',
+          priceLineVisible: false,
+          lastValueVisible: false,
+          priceScaleId: 'right',
+          crosshairMarkerVisible: false,
+        })
+        bollLowerSeries.value = chart.value.addLineSeries({
+          color: '#6bcb77',
+          lineWidth: 1,
+          lineStyle: 2,
+          title: 'BOLL Lower',
+          priceLineVisible: false,
+          lastValueVisible: false,
+          priceScaleId: 'right',
+          crosshairMarkerVisible: false,
+        })
+
         // 订阅 crosshair 移动事件 - 保存引用以便后续取消订阅
         const crosshairMoveHandler = (param) => {
           // 添加安全检查，防止访问已移除的系列
@@ -1075,20 +1165,14 @@ export default {
           console.log('✅ 刷新成功:', data.source, '数据条数:', data.kline?.length || 0)
           
           if (data.kline && data.kline.length > 0) {
-            // 转换数据格式
-            const klineData = data.kline.map(item => ({
-              time: new Date(item.time).getTime() / 1000,
-              open: parseFloat(item.open),
-              high: parseFloat(item.high),
-              low: parseFloat(item.low),
-              close: parseFloat(item.close),
-              volume: parseInt(item.volume || 0)
-            }))
+            // Normalize to "YYYY-MM-DD" strings for Lightweight Charts
+            const klineData = normalizeKlineForTV(data.kline)
             
             // 更新图表
             if (candlestickSeries.value) {
               candlestickSeries.value.setData(klineData)
-              
+              klineDataCache.value = klineData
+
               // 计算并更新均线
               ma5Data.value = calculateMA(klineData, 5)
               ma10Data.value = calculateMA(klineData, 10)
@@ -1097,7 +1181,13 @@ export default {
               if (ma5Series.value) ma5Series.value.setData(ma5Data.value)
               if (ma10Series.value) ma10Series.value.setData(ma10Data.value)
               if (ma20Series.value) ma20Series.value.setData(ma20Data.value)
-              
+
+              // Update Bollinger Bands on refresh
+              const bollRefresh = calculateBollingerBands(klineData, 20, 2)
+              if (bollUpperSeries.value) bollUpperSeries.value.setData(bollRefresh.upper)
+              if (bollMiddleSeries.value) bollMiddleSeries.value.setData(bollRefresh.middle)
+              if (bollLowerSeries.value) bollLowerSeries.value.setData(bollRefresh.lower)
+
               // 自动缩放 - 强制显示所有数据
               nextTick(() => {
                 if (chart.value && klineData.length > 0) {
@@ -1112,7 +1202,7 @@ export default {
                       from: firstTime,
                       to: lastTime
                     })
-                    console.log(`✅ 已设置可见范围: ${new Date(firstTime * 1000).toLocaleDateString()} 至 ${new Date(lastTime * 1000).toLocaleDateString()}`)
+                    console.log(`Visible range set: ${new Date(firstTime * 1000).toISOString().slice(0, 10)} to ${new Date(lastTime * 1000).toISOString().slice(0, 10)}`)
                   }, 100)
                 }
               })
@@ -1282,15 +1372,9 @@ export default {
                 console.log('✅ 后端API响应:', data.source, '数据条数:', data.kline?.length || 0)
                 
                 if (data.kline && data.kline.length > 0) {
-                  // 转换数据格式为 lightweight-charts 需要的格式
-                  klineData = data.kline.map(item => ({
-                    time: new Date(item.time).getTime() / 1000, // 转换为秒级时间戳
-                    open: parseFloat(item.open),
-                    high: parseFloat(item.high),
-                    low: parseFloat(item.low),
-                    close: parseFloat(item.close),
-                    volume: parseInt(item.volume || 0)
-                  }))
+                  // Normalize to "YYYY-MM-DD" strings for Lightweight Charts
+                  klineData = normalizeKlineForTV(data.kline)
+                  console.log(`Chart data sample:`, klineData.slice(0, 2), 'total:', klineData.length)
                   
                   // 🔥 根据后端返回的source和dataQuality更新数据源状态
                   console.log('🔍 更新数据源状态, source =', data.source, ', dataQuality =', data.dataQuality);
@@ -1341,28 +1425,20 @@ export default {
         }
         
         if (candlestickSeries.value && klineData.length > 0) {
-          // 🔥 修复：确保数据按时间升序排列并去除重复时间戳
-          klineData.sort((a, b) => a.time - b.time)
-          
-          // 🔥 去除重复的时间戳（保留第一个）
-          const uniqueData = []
-          let prevTime = null
-          for (const item of klineData) {
-            if (item.time !== prevTime) {
-              uniqueData.push(item)
-              prevTime = item.time
-            }
-          }
-          
-          console.log(`📊 原始数据: ${klineData.length} 条, 去重后: ${uniqueData.length} 条`)
+          // normalizeKlineForTV already sorts and deduplicates when from API.
+          // For mock data (already unix seconds), run through normalizer too.
+          const uniqueData = Array.isArray(klineData) && klineData.length > 0 && typeof klineData[0]?.time === 'number' && klineData[0].time > 0
+            ? klineData  // Mock data already has valid unix seconds
+            : normalizeKlineForTV(klineData)
+
+          console.log(`Chart data: ${uniqueData.length} candles`)
           
           // 移动端限制数据量
           const maxCount = mobileConfig.value.maxKlineCount
           const limitedData = isMobile.value ? throttleData(uniqueData, maxCount) : uniqueData
           
           candlestickSeries.value.setData(limitedData)
-          
-          // 计算并设置均线数据
+          klineDataCache.value = limitedData
           ma5Data.value = calculateMA(limitedData, 5)
           ma10Data.value = calculateMA(limitedData, 10)
           ma20Data.value = calculateMA(limitedData, 20)
@@ -1370,7 +1446,13 @@ export default {
           if (ma5Series.value) ma5Series.value.setData(ma5Data.value)
           if (ma10Series.value) ma10Series.value.setData(ma10Data.value)
           if (ma20Series.value) ma20Series.value.setData(ma20Data.value)
-          
+
+          // Calculate and set Bollinger Bands data
+          const boll = calculateBollingerBands(limitedData, 20, 2)
+          if (bollUpperSeries.value) bollUpperSeries.value.setData(boll.upper)
+          if (bollMiddleSeries.value) bollMiddleSeries.value.setData(boll.middle)
+          if (bollLowerSeries.value) bollLowerSeries.value.setData(boll.lower)
+
           // 🔥 强制自动缩放图表以显示所有数据
           if (chart.value) {
             // 使用 nextTick 确保数据已经渲染
@@ -1387,7 +1469,7 @@ export default {
                     from: firstTime,
                     to: lastTime
                   })
-                  console.log(`✅ 已设置可见范围: ${new Date(firstTime * 1000).toLocaleDateString()} 至 ${new Date(lastTime * 1000).toLocaleDateString()}`)
+                  console.log(`Visible range set: ${new Date(firstTime * 1000).toISOString().slice(0, 10)} to ${new Date(lastTime * 1000).toISOString().slice(0, 10)}`)
                   console.log('✅ 图表已自动缩放以显示所有数据')
                 }, 100)
               }
@@ -1740,16 +1822,10 @@ export default {
         return
       }
       
-      // 格式化时间显示
-      const date = new Date(param.time * 1000)
+      // Format time for display — handles string, number, and BusinessDay
+      const { year, month, day, hour, minute } = parseCrosshairTime(param.time)
       const period = selectedPeriod.value
-      
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hour = String(date.getHours()).padStart(2, '0')
-      const minute = String(date.getMinutes()).padStart(2, '0')
-      
+
       let timeString = ''
       switch (period) {
         case '1m':
@@ -2612,6 +2688,30 @@ export default {
           console.log('  MA20 数据已清空')
         }
         ElMessage.info('均线已隐藏')
+      }
+    }
+
+    // 🔥 新增：切换布林带显示
+    const toggleBoll = () => {
+      showBoll.value = !showBoll.value
+      if (showBoll.value) {
+        // Restore Bollinger data from current chart data
+        if (candlestickSeries.value && chart.value) {
+          // Re-calculate from stored kline data
+          const kline = klineDataCache.value
+          if (kline && kline.length > 0) {
+            const boll = calculateBollingerBands(kline, 20, 2)
+            if (bollUpperSeries.value) bollUpperSeries.value.setData(boll.upper)
+            if (bollMiddleSeries.value) bollMiddleSeries.value.setData(boll.middle)
+            if (bollLowerSeries.value) bollLowerSeries.value.setData(boll.lower)
+          }
+        }
+        ElMessage.success('布林带已显示')
+      } else {
+        if (bollUpperSeries.value) bollUpperSeries.value.setData([])
+        if (bollMiddleSeries.value) bollMiddleSeries.value.setData([])
+        if (bollLowerSeries.value) bollLowerSeries.value.setData([])
+        ElMessage.info('布林带已隐藏')
       }
     }
     
@@ -3836,28 +3936,43 @@ export default {
     const handleResize = debounce(() => {
       if (chart.value && chartContainer.value) {
         const width = chartContainer.value.clientWidth
-        const height = isMobile.value 
-          ? Math.floor(window.innerHeight * 0.6) 
-          : 500
-        
+        const height = getChartHeight()
+
         chart.value.applyOptions({ width, height })
       }
     }, 200)
     
+    // ResizeObserver for dynamic chart container sizing
+    let resizeObserver = null
+
     onMounted(() => {
       nextTick(() => {
         initChart()
-        
+
         // 移动端启用触摸手势
         if (isMobile.value && chartContainer.value && chart.value) {
           touchGestures.init(
-            chartContainer.value, 
-            chart.value, 
+            chartContainer.value,
+            chart.value,
             candlestickSeries.value
           )
         }
+
+        // Observe container size changes so chart fills available space
+        if (chartContainer.value && typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(debounce((entries) => {
+            if (!chart.value || !chartContainer.value) return
+            const entry = entries[0]
+            if (!entry) return
+            const { width, height } = entry.contentRect
+            if (width > 100 && height > 100) {
+              chart.value.applyOptions({ width: Math.floor(width), height: Math.floor(height) })
+            }
+          }, 150))
+          resizeObserver.observe(chartContainer.value)
+        }
       })
-      
+
       // 添加resize监听
       window.addEventListener('resize', handleResize)
     })
@@ -3895,7 +4010,19 @@ export default {
             safeRemoveSeries(ma20Series.value)
             ma20Series.value = null
           }
-          
+          if (bollUpperSeries.value) {
+            safeRemoveSeries(bollUpperSeries.value)
+            bollUpperSeries.value = null
+          }
+          if (bollMiddleSeries.value) {
+            safeRemoveSeries(bollMiddleSeries.value)
+            bollMiddleSeries.value = null
+          }
+          if (bollLowerSeries.value) {
+            safeRemoveSeries(bollLowerSeries.value)
+            bollLowerSeries.value = null
+          }
+
           // 最后移除图表
           chart.value.remove()
           chart.value = null
@@ -3911,6 +4038,12 @@ export default {
       
       // 清理resize监听
       window.removeEventListener('resize', handleResize)
+
+      // 清理ResizeObserver
+      if (resizeObserver) {
+        resizeObserver.disconnect()
+        resizeObserver = null
+      }
     })
     
     // 监听合约代码变化
@@ -4098,7 +4231,74 @@ export default {
         showAuxiliaryLines.value = false
       }
     }, { immediate: true, deep: true })
-    
+
+    // ===== Replay Data Watcher =====
+    // When replayData prop is set, inject it directly into the chart
+    // bypassing the normal API data loading pipeline
+    watch(() => props.replayData, (newData) => {
+      if (!newData || newData.length === 0) return
+      if (!candlestickSeries.value) return
+
+      try {
+        // Normalize replay candles (they come with time as unix seconds or date string)
+        const normalized = normalizeKlineForTV(newData)
+        candlestickSeries.value.setData(normalized)
+        klineDataCache.value = normalized
+
+        // Update MA lines
+        ma5Data.value = calculateMA(normalized, 5)
+        ma10Data.value = calculateMA(normalized, 10)
+        ma20Data.value = calculateMA(normalized, 20)
+        if (ma5Series.value) ma5Series.value.setData(ma5Data.value)
+        if (ma10Series.value) ma10Series.value.setData(ma10Data.value)
+        if (ma20Series.value) ma20Series.value.setData(ma20Data.value)
+
+        // Update Bollinger Bands from replay data
+        if (showBoll.value) {
+          const boll = calculateBollingerBands(normalized, 20, 2)
+          if (bollUpperSeries.value) bollUpperSeries.value.setData(boll.upper)
+          if (bollMiddleSeries.value) bollMiddleSeries.value.setData(boll.middle)
+          if (bollLowerSeries.value) bollLowerSeries.value.setData(boll.lower)
+        }
+
+        // Render replay signal markers
+        if (props.replaySignals && props.replaySignals.length > 0) {
+          const markers = props.replaySignals
+            .map(s => {
+              let t = s.time
+              if (typeof t === 'string') {
+                t = Math.floor(new Date(t).getTime() / 1000)
+              }
+              return {
+                time: t,
+                position: s.type === 'buy' ? 'belowBar' : 'aboveBar',
+                color: s.type === 'buy' ? '#26a69a' : '#ef5350',
+                shape: s.type === 'buy' ? 'arrowUp' : 'arrowDown',
+                text: s.type === 'buy' ? 'B' : 'S',
+                size: 1.5
+              }
+            })
+            .sort((a, b) => a.time - b.time)
+          candlestickSeries.value.setMarkers(markers)
+        } else {
+          candlestickSeries.value.setMarkers([])
+        }
+
+        // Auto-scroll to latest candle
+        if (chart.value) {
+          chart.value.timeScale().scrollToRealTime()
+        }
+
+        // Update price from last candle
+        const last = normalized[normalized.length - 1]
+        if (last) {
+          currentPrice.value = last.close
+        }
+      } catch (err) {
+        console.error('Replay data update failed:', err)
+      }
+    }, { deep: true })
+
     return {
       // refs
       chartContainer,
@@ -4134,6 +4334,7 @@ export default {
       showAuxiliaryLines, // 🔥 新增
       showStrategyIndicator,
       showMA, // 🔥 新增：均线显示状态
+      showBoll, // 🔥 新增：布林带显示状态
       showStrategySelectDialog, // 🔥 新增
       showQuickStrategyDialog, // 🔥 新增
       selectedQuickStrategyId, // 🔥 新增
@@ -4172,6 +4373,7 @@ export default {
       toggleSignals,
       toggleAuxiliaryLines, // 🔥 新增
       toggleMA, // 🔥 新增：切换均线显示
+      toggleBoll, // 🔥 新增：切换布林带显示
       generateStrategySignals,
       displaySignalsOnChart,
       clearSignalsFromChart,
@@ -4425,9 +4627,9 @@ export default {
 
 .chart-container {
   width: 100%;
-  height: 100%;
-  min-width: 0; /* 🔥 允许 flex 子元素缩小 */
-  min-height: 0; /* 🔥 允许 flex 子元素缩小 */
+  flex: 1;
+  min-width: 0;
+  min-height: 300px;
 }
 
 .right-panel {

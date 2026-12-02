@@ -89,6 +89,11 @@ const routes = [
         component: () => import('@/views/Profile.vue')
       },
       {
+        path: 'api-keys',
+        name: 'ApiKeyManage',
+        component: () => import('@/views/ApiKeyManage.vue')
+      },
+      {
         path: 'about',
         name: 'About',
         component: () => import('@/views/About.vue'),
@@ -103,6 +108,11 @@ const routes = [
         path: 'data-sources',
         name: 'DataSources',
         component: () => import('@/views/DataSourceManagement-Multi.vue')
+      },
+      {
+        path: 'agent-architecture',
+        name: 'AgentArchitecture',
+        component: () => import('@/views/AgentArchitecture.vue')
       }
     ]
   },
@@ -117,31 +127,11 @@ const routes = [
         name: 'AdminDashboard',
         component: () => import('@/views/admin/Dashboard.vue')
       },
-      {
-        path: 'announcements',
-        name: 'AdminAnnouncements',
-        component: () => import('@/views/AdminAnnouncements.vue')
-      },
-      {
-        path: 'feedback',
-        name: 'AdminFeedback',
-        component: () => import('@/views/AdminFeedback.vue')
-      },
-      {
-        path: 'users',
-        name: 'AdminUsers',
-        component: () => import('@/views/AdminUsers.vue')
-      },
-      {
-        path: 'system',
-        name: 'AdminSystem',
-        component: () => import('@/views/AdminSystem.vue')
-      },
-      {
-        path: 'logs',
-        name: 'AdminLogs',
-        component: () => import('@/views/AdminLogs.vue')
-      }
+      { path: 'announcements', redirect: '/admin/dashboard' },
+      { path: 'feedback', redirect: '/admin/dashboard' },
+      { path: 'users', redirect: '/admin/dashboard' },
+      { path: 'system', redirect: '/admin/dashboard' },
+      { path: 'logs', redirect: '/admin/dashboard' }
     ]
   }
 ]

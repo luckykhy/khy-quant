@@ -53,68 +53,62 @@
     </div>
 
     <!-- 统计卡片 -->
-    <el-row :gutter="20" class="stats-row" v-loading="loading">
-      <el-col :xs="12" :sm="12" :md="8">
-        <div class="stat-card stat-card-primary hover-lift">
-          <div class="stat-icon-wrapper gradient-bg-primary">
-            <el-icon class="stat-icon-large"><Document /></el-icon>
-          </div>
-          <div class="stat-content">
-            <div class="stat-value">{{ stats.strategies }}</div>
-            <div class="stat-label">策略总数</div>
-          </div>
-          <div class="stat-trend" v-if="trends.strategies !== 0">
-            <el-icon :class="trends.strategies > 0 ? 'text-up' : 'text-down'">
-              <CaretTop v-if="trends.strategies > 0" />
-              <CaretBottom v-else />
-            </el-icon>
-            <span :class="trends.strategies > 0 ? 'text-up' : 'text-down'">
-              {{ Math.abs(trends.strategies) }}%
-            </span>
-          </div>
+    <div class="stats-grid" v-loading="loading">
+      <div class="stat-card stat-card-primary hover-lift">
+        <div class="stat-icon-wrapper gradient-bg-primary">
+          <el-icon class="stat-icon-large"><Document /></el-icon>
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="8">
-        <div class="stat-card stat-card-success hover-lift">
-          <div class="stat-icon-wrapper gradient-bg-success">
-            <el-icon class="stat-icon-large"><DataAnalysis /></el-icon>
-          </div>
-          <div class="stat-content">
-            <div class="stat-value">{{ stats.backtests }}</div>
-            <div class="stat-label">回测次数</div>
-          </div>
-          <div class="stat-trend" v-if="trends.backtests !== 0">
-            <el-icon :class="trends.backtests > 0 ? 'text-up' : 'text-down'">
-              <CaretTop v-if="trends.backtests > 0" />
-              <CaretBottom v-else />
-            </el-icon>
-            <span :class="trends.backtests > 0 ? 'text-up' : 'text-down'">
-              {{ Math.abs(trends.backtests) }}%
-            </span>
-          </div>
+        <div class="stat-content">
+          <div class="stat-value">{{ stats.strategies }}</div>
+          <div class="stat-label">策略总数</div>
         </div>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="8">
-        <div class="stat-card stat-card-warning hover-lift">
-          <div class="stat-icon-wrapper gradient-bg-warning">
-            <el-icon class="stat-icon-large"><ShoppingCart /></el-icon>
-          </div>
-          <div class="stat-content">
-            <div class="stat-value">{{ stats.trades }}</div>
-            <div class="stat-label">交易记录</div>
-          </div>
-          <div class="stat-trend" v-if="trends.trades !== 0">
-            <el-icon :class="trends.trades > 0 ? 'text-up' : 'text-down'">
-              <CaretTop v-if="trends.trades > 0" />
-              <CaretBottom v-else />
-            </el-icon>
-            <span :class="trends.trades > 0 ? 'text-up' : 'text-down'">
-              {{ Math.abs(trends.trades) }}%
-            </span>
-          </div>
+        <div class="stat-trend" v-if="trends.strategies !== 0">
+          <el-icon :class="trends.strategies > 0 ? 'text-up' : 'text-down'">
+            <CaretTop v-if="trends.strategies > 0" />
+            <CaretBottom v-else />
+          </el-icon>
+          <span :class="trends.strategies > 0 ? 'text-up' : 'text-down'">
+            {{ Math.abs(trends.strategies) }}%
+          </span>
         </div>
-      </el-col>
-    </el-row>
+      </div>
+      <div class="stat-card stat-card-success hover-lift">
+        <div class="stat-icon-wrapper gradient-bg-success">
+          <el-icon class="stat-icon-large"><DataAnalysis /></el-icon>
+        </div>
+        <div class="stat-content">
+          <div class="stat-value">{{ stats.backtests }}</div>
+          <div class="stat-label">回测次数</div>
+        </div>
+        <div class="stat-trend" v-if="trends.backtests !== 0">
+          <el-icon :class="trends.backtests > 0 ? 'text-up' : 'text-down'">
+            <CaretTop v-if="trends.backtests > 0" />
+            <CaretBottom v-else />
+          </el-icon>
+          <span :class="trends.backtests > 0 ? 'text-up' : 'text-down'">
+            {{ Math.abs(trends.backtests) }}%
+          </span>
+        </div>
+      </div>
+      <div class="stat-card stat-card-warning hover-lift">
+        <div class="stat-icon-wrapper gradient-bg-warning">
+          <el-icon class="stat-icon-large"><ShoppingCart /></el-icon>
+        </div>
+        <div class="stat-content">
+          <div class="stat-value">{{ stats.trades }}</div>
+          <div class="stat-label">交易记录</div>
+        </div>
+        <div class="stat-trend" v-if="trends.trades !== 0">
+          <el-icon :class="trends.trades > 0 ? 'text-up' : 'text-down'">
+            <CaretTop v-if="trends.trades > 0" />
+            <CaretBottom v-else />
+          </el-icon>
+          <span :class="trends.trades > 0 ? 'text-up' : 'text-down'">
+            {{ Math.abs(trends.trades) }}%
+          </span>
+        </div>
+      </div>
+    </div>
     
     <!-- 内容区域 -->
     <el-row :gutter="20" class="content-row">
@@ -1256,7 +1250,7 @@ const getDataSourceType = (source) => {
   const sourceLower = source.toLowerCase()
   // 🔥 修复:正确判断真实数据源
   if (sourceLower.includes('adata') || sourceLower.includes('akshare') || 
-      sourceLower.includes('efinance') || sourceLower.includes('database')) {
+      sourceLower.includes('database')) {
     return 'success' // 真实数据源用绿色
   }
   if (sourceLower.includes('模拟') || sourceLower.includes('mock')) {
@@ -1500,8 +1494,16 @@ const loadFavoriteQuotesData = async () => {
       
       // 第三级: 使用模拟数据
       console.log(`⚠️ ${fullSymbol} 使用模拟数据`)
-      const basePrice = fullSymbol.includes('000') ? 4200 : 
-                       fullSymbol.includes('6') ? 35 : 12
+      const dashPriceMap = {
+        'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+        'sz399001': 10800, '399001': 10800, 'sz399006': 2100, '399006': 2100,
+        'sh600519': 1680, '600519': 1680, 'sh600036': 38, '600036': 38,
+        'sz000001': 11, 'sz000858': 148, 'sh600000': 7.8, 'sh601318': 52,
+        'sz002594': 280, 'sz000002': 8.5,
+        'rb_main': 3380, 'rb2510': 3380,
+      }
+      const cleanSym = fullSymbol.replace(/^(sh|sz)/i, '')
+      const basePrice = dashPriceMap[fullSymbol] || dashPriceMap[cleanSym] || 50
       const changePercent = (Math.random() - 0.5) * 4
       const price = basePrice * (1 + changePercent / 100)
       const change = price - basePrice
@@ -1772,7 +1774,7 @@ const generateQrCode = async () => {
   
   try {
     await QRCode.toCanvas(qrCodeCanvas.value, lanAccessUrl.value, {
-      width: 150,
+      width: 200,
       margin: 1,
       color: {
         dark: '#000000',
@@ -1822,21 +1824,22 @@ onUnmounted(() => {
   padding: 0;
 }
 
-/* 欢迎横幅 */
+/* Welcome banner: fluid, capped height */
 .welcome-banner {
   background: url('/dashboard-bg.jpg') center/cover no-repeat;
   border-radius: var(--radius-xl);
-  padding: var(--spacing-2xl) var(--spacing-xl);
-  margin-bottom: var(--spacing-xl);
+  padding: var(--content-padding) var(--spacing-xl);
+  margin-bottom: var(--card-gap);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--spacing-lg);
+  gap: var(--card-gap);
   box-shadow: var(--shadow-lg);
   color: white;
   position: relative;
-  overflow: hidden;
-  min-height: 180px;
+  overflow: visible;
+  width: 100%;
+  min-height: 140px;
   flex-wrap: wrap;
 }
 
@@ -1849,6 +1852,7 @@ onUnmounted(() => {
   bottom: 0;
   background: linear-gradient(135deg, rgba(102, 126, 234, 0.4) 0%, rgba(118, 75, 162, 0.4) 100%);
   z-index: 1;
+  border-radius: inherit;
 }
 
 .welcome-content {
@@ -1904,12 +1908,13 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.15);
   backdrop-filter: blur(10px);
   border-radius: var(--radius-md);
-  padding: var(--spacing-md);
+  padding: 16px;
   border: 1px solid rgba(255, 255, 255, 0.3);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
   min-width: 280px;
+  overflow: visible;
 }
 
 .lan-ip-label {
@@ -1958,14 +1963,21 @@ onUnmounted(() => {
 .lan-qr-code {
   display: flex;
   justify-content: center;
-  padding: var(--spacing-sm);
+  align-items: center;
+  padding: 14px;
   background: white;
   border-radius: var(--radius-sm);
   margin-top: var(--spacing-xs);
+  overflow: visible;
+  min-height: 212px;
 }
 
 .lan-qr-code canvas {
   display: block;
+  width: 200px;
+  height: 200px;
+  max-width: 100%;
+  min-height: 200px;
   border-radius: var(--radius-xs);
 }
 
@@ -2090,9 +2102,12 @@ onUnmounted(() => {
   transform: translateY(-2px);
 }
 
-/* 统计卡片行 */
-.stats-row {
-  margin-bottom: var(--spacing-xl);
+/* Stats grid: fluid auto-fit */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--card-gap);
+  margin-bottom: var(--card-gap);
 }
 
 /* 统计卡片 */
@@ -2175,9 +2190,9 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-/* 内容行 */
+/* Content row */
 .content-row {
-  margin-top: var(--spacing-xl);
+  margin-top: var(--card-gap);
 }
 
 /* 内容卡片 */
@@ -2277,8 +2292,9 @@ onUnmounted(() => {
   }
   
   .lan-qr-code canvas {
-    width: 120px !important;
-    height: 120px !important;
+    width: 160px !important;
+    height: 160px !important;
+    min-height: 160px !important;
   }
   
   .stat-value {

@@ -740,8 +740,7 @@ onMounted(() => {
 
 <style scoped>
 .admin-users {
-  max-width: 1400px;
-  margin: 0 auto;
+  width: 100%;
 }
 
 .card-header {
@@ -819,7 +818,7 @@ onMounted(() => {
 
   .user-card {
     background: white;
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     padding: 16px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
     transition: all 0.3s ease;
@@ -958,7 +957,7 @@ onMounted(() => {
     padding: 60px 20px;
     text-align: center;
     background: white;
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
   }
   

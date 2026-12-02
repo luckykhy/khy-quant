@@ -51,9 +51,41 @@
         </div>
       </div>
 
-      <el-table 
+      <!-- ===== MOBILE CARD LIST ===== -->
+      <div v-if="isMobileView" class="m-strategy-cards" v-loading="loading">
+        <div
+          v-for="row in strategyStore.strategies"
+          :key="row.id"
+          class="m-strategy-card"
+          @click="viewStrategy(row)"
+        >
+          <div class="m-card-top">
+            <span class="m-card-name">{{ row.name }}</span>
+            <el-tag :type="getStatusColor(row.status)" size="small">{{ getStatusName(row.status) }}</el-tag>
+          </div>
+          <div class="m-card-desc">{{ row.description || 'No description' }}</div>
+          <div class="m-card-meta">
+            <el-tag :type="getTypeColor(row.type)" size="small">{{ getTypeName(row.type) }}</el-tag>
+            <el-tag :type="getLanguageColor(row.language)" size="small">{{ getLanguageName(row.language) }}</el-tag>
+            <span class="m-card-date">{{ formatDate(row.createdAt) }}</span>
+          </div>
+          <div class="m-card-actions" @click.stop>
+            <button class="m-action-btn" @click="backtestStrategy(row)">Backtest</button>
+            <button class="m-action-btn" @click="editStrategy(row)">Edit</button>
+            <button class="m-action-btn danger" @click="handleDeleteStrategy(row)">Delete</button>
+          </div>
+        </div>
+        <div v-if="!loading && strategyStore.strategies.length === 0" class="m-empty">
+          <p>No strategies yet</p>
+          <p style="color: #999; font-size: 13px;">Tap "Create Strategy" to start</p>
+        </div>
+      </div>
+
+      <!-- ===== DESKTOP TABLE ===== -->
+      <el-table
+        v-if="!isMobileView"
         v-loading="loading"
-        :data="strategyStore.strategies" 
+        :data="strategyStore.strategies"
         style="width: 100%"
         @row-click="handleRowClick"
         @selection-change="handleSelectionChange"
@@ -766,11 +798,13 @@ import {
   VideoPlay, VideoPause, Download, CopyDocument, Close, MoreFilled
 } from '@element-plus/icons-vue'
 import { useStrategyStore } from '@/stores/strategyStore'
+import { isMobile as checkMobile } from '@/utils/device'
 import {
   getStrategyTemplates,
   executeStrategy
 } from '@/api/strategy'
 import { createChart } from 'lightweight-charts'
+import { toUnixSeconds } from '@/utils/tvTime'
 import axios from 'axios'
 import InstrumentSelector from '@/components/InstrumentSelector.vue'
 import TdxFormulaEditor from '@/components/TdxFormulaEditor.vue'
@@ -784,6 +818,10 @@ const router = useRouter()
 
 // 策略状态管理
 const strategyStore = useStrategyStore()
+
+// Device detection
+const isMobileView = ref(false)
+const updateMobileView = () => { isMobileView.value = checkMobile() }
 
 const loading = ref(false)
 const saving = ref(false)
@@ -843,6 +881,9 @@ const backtestAuxiliaryData = ref(null)
 const backtestDataSource = ref('') // 🔥 新增：记录回测数据源
 
 onMounted(async () => {
+  updateMobileView()
+  window.addEventListener('resize', updateMobileView)
+
   // 加载数据
   await Promise.all([
     loadStrategies(),
@@ -1769,7 +1810,7 @@ async function generateBacktestKlineData(symbol, startDate, endDate) {
       
       // 转换数据格式为 lightweight-charts 需要的格式
       return response.data.kline.map(item => ({
-        time: typeof item.time === 'string' ? new Date(item.time).getTime() / 1000 : item.time,
+        time: toUnixSeconds(item.time || item.date || item.timestamp),
         open: parseFloat(item.open),
         high: parseFloat(item.high),
         low: parseFloat(item.low),
@@ -2630,10 +2671,6 @@ function getDataSourceName(source) {
   const sourceMap = {
     'adata': 'AData',
     'akshare': 'AKShare',
-    'efinance': 'EFinance',
-    'sina': '新浪财经',
-    'tencent': '腾讯财经',
-    'eastmoney': '东方财富',
     'mock': '增强模拟数据',
     'enhanced_mock': '增强模拟数据'
   }
@@ -2642,10 +2679,8 @@ function getDataSourceName(source) {
 
 // 🔥 新增：获取数据源标签类型
 function getDataSourceTagType(source) {
-  if (source === 'adata' || source === 'akshare' || source === 'efinance') {
+  if (source === 'adata' || source === 'akshare') {
     return 'success' // 真实数据源用绿色
-  } else if (source === 'sina' || source === 'tencent' || source === 'eastmoney') {
-    return 'primary' // 免费API用蓝色
   } else if (source === 'mock' || source === 'enhanced_mock') {
     return 'warning' // 增强模拟数据用橙色
   }
@@ -3293,5 +3328,148 @@ async function handleBatchCopy() {
   font-size: 14px;
   color: #C0C4CC;
   margin: 0;
+}
+
+/* ===== MOBILE CARD LIST ===== */
+.m-strategy-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.m-strategy-card {
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: box-shadow 0.2s;
+}
+.m-strategy-card:active {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+}
+
+.m-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.m-card-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.m-card-desc {
+  font-size: 13px;
+  color: #909399;
+  margin-bottom: 10px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.m-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.m-card-date {
+  font-size: 12px;
+  color: #c0c4cc;
+  margin-left: auto;
+}
+
+.m-card-actions {
+  display: flex;
+  gap: 8px;
+  border-top: 1px solid #f0f0f0;
+  padding-top: 10px;
+}
+.m-action-btn {
+  flex: 1;
+  min-height: 36px;
+  border: 1px solid #dcdfe6;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: #409eff;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m-action-btn:active { background: #f5f7fa; }
+.m-action-btn.danger { color: #f56c6c; border-color: #fde2e2; }
+.m-action-btn.danger:active { background: #fef0f0; }
+
+.m-empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: #606266;
+}
+
+/* Mobile layout overrides */
+@media (max-width: 767px) {
+  .strategies-page { padding: 0; }
+
+  .strategy-list-card {
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+  }
+
+  .card-header {
+    flex-direction: column;
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .header-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .header-actions .el-button {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  .batch-toolbar {
+    flex-direction: column;
+    gap: 10px;
+    align-items: stretch;
+  }
+
+  .batch-actions {
+    flex-wrap: wrap;
+  }
+
+  /* Hide desktop table */
+  .el-table { display: none !important; }
+
+  /* Dialog full-screen on mobile */
+  :deep(.el-dialog) {
+    width: 95% !important;
+    margin: 10px auto !important;
+    max-height: 90vh;
+  }
+
+  :deep(.el-dialog__body) {
+    max-height: calc(90vh - 120px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .el-pagination {
+    flex-wrap: wrap;
+    justify-content: center !important;
+  }
 }
 </style>

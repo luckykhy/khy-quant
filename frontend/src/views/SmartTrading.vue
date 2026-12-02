@@ -1,5 +1,96 @@
 <template>
-  <div class="smart-trading">
+  <div class="smart-trading" :class="{ 'is-mobile': isMobileDevice }">
+
+    <!-- ===== MOBILE LAYOUT ===== -->
+    <template v-if="isMobileDevice">
+      <!-- Mobile top bar -->
+      <div class="m-top-bar">
+        <h3 class="m-title">Smart Trading</h3>
+        <div class="m-top-actions">
+          <button class="m-icon-btn" @click="refreshAllData"><el-icon :size="20"><Refresh /></el-icon></button>
+          <button class="m-icon-btn" @click="openSettings"><el-icon :size="20"><Setting /></el-icon></button>
+        </div>
+      </div>
+
+      <!-- Mobile agent card carousel -->
+      <div class="m-agent-carousel">
+        <div
+          v-for="source in availableSources"
+          :key="source.key"
+          class="m-agent-card"
+          :class="{ active: source.key === currentSource.key, disabled: !source.enabled }"
+          @click="expandedAgent = source"
+        >
+          <div class="m-card-header">
+            <span class="m-source-dot" :class="source.statusClass">●</span>
+            <span class="m-source-name">{{ source.name }}</span>
+          </div>
+          <div class="m-card-stats">
+            <span>{{ source.successRate }}%</span>
+            <span class="m-status-text">{{ getStatusText(source.status) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile trading content (full width) -->
+      <div class="m-trading-content">
+        <ProfessionalTradingInterface
+          :height="500"
+          :symbol="selectedSymbol"
+          @contract-change="handleContractChange"
+          @period-change="handlePeriodChange"
+          @data-source-change="handleTradingDataSourceChange"
+          @signal-loaded="handleSignalLoaded"
+          @order-placed="handleOrderPlaced"
+        />
+      </div>
+
+      <!-- Full-width Start Analysis button -->
+      <div class="m-action-bar">
+        <button class="m-analyze-btn" @click="refreshAllData">Start Analysis</button>
+      </div>
+
+      <!-- Fixed bottom chat input -->
+      <div class="m-chat-bar">
+        <input
+          v-model="mobileChatInput"
+          class="m-chat-input"
+          placeholder="Ask about data sources..."
+          @keyup.enter="ElMessage.info(mobileChatInput); mobileChatInput = ''"
+        />
+        <button class="m-chat-send" @click="ElMessage.info(mobileChatInput); mobileChatInput = ''">
+          <el-icon :size="20"><Refresh /></el-icon>
+        </button>
+      </div>
+
+      <!-- Full-screen agent detail overlay -->
+      <Teleport to="body">
+        <Transition name="m-expand">
+          <div v-if="expandedAgent" class="m-agent-overlay" @click.self="expandedAgent = null">
+            <div class="m-agent-detail">
+              <div class="m-detail-header">
+                <h3>{{ expandedAgent.name }}</h3>
+                <button class="m-close-btn" @click="expandedAgent = null">&times;</button>
+              </div>
+              <div class="m-detail-body">
+                <div class="m-detail-row"><span>Status</span><span :class="expandedAgent.statusClass">{{ getStatusText(expandedAgent.status) }}</span></div>
+                <div class="m-detail-row"><span>Success Rate</span><span>{{ expandedAgent.successRate }}%</span></div>
+                <div class="m-detail-row"><span>Response Time</span><span>{{ expandedAgent.responseTime || '--' }}ms</span></div>
+                <button
+                  class="m-switch-btn"
+                  :disabled="!expandedAgent.enabled"
+                  @click="handleSidebarSourceChange(expandedAgent.key); expandedAgent = null"
+                >Switch to this source</button>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
+    </template>
+
+    <!-- ===== DESKTOP LAYOUT ===== -->
+    <template v-else>
+
     <!-- 顶部状态栏 -->
     <div class="status-bar">
       <div class="status-left">
@@ -175,6 +266,8 @@
         </div>
       </div>
     </div>
+
+    </template><!-- end desktop -->
   </div>
 </template>
 
@@ -185,6 +278,7 @@ import { Refresh, Setting, Warning, InfoFilled, CircleCheckFilled } from '@eleme
 import ProfessionalTradingInterface from '@/components/ProfessionalTradingInterface.vue'
 import DataSourceIndicator from '@/components/DataSourceIndicator.vue'
 import { useDataSource } from '@/services/dataSourceService'
+import { isMobile as checkMobile } from '@/utils/device'
 
 // 使用数据源服务
 const {
@@ -198,6 +292,14 @@ const {
   on: onDataSourceEvent,
   off: offDataSourceEvent
 } = useDataSource()
+
+// Device detection
+const isMobileDevice = ref(false)
+const updateDevice = () => { isMobileDevice.value = checkMobile() }
+
+// Mobile state
+const expandedAgent = ref(null) // which agent card is expanded full-screen
+const mobileChatInput = ref('')
 
 // 响应式数据
 const selectedSymbol = ref('IF2609')
@@ -406,17 +508,21 @@ function formatTime(time) {
 
 // 生命周期
 onMounted(() => {
+  updateDevice()
+  window.addEventListener('resize', updateDevice)
+
   // 监听数据源变更事件
   onDataSourceEvent('source-changed', (data) => {
     console.log('数据源变更:', data)
   })
-  
+
   onDataSourceEvent('data-updated', (data) => {
     console.log('数据更新:', data)
   })
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', updateDevice)
   // 清理事件监听器
   offDataSourceEvent('source-changed')
   offDataSourceEvent('data-updated')
@@ -694,5 +800,239 @@ onUnmounted(() => {
 .alert-time {
   font-size: 10px;
   color: #909399;
+}
+
+/* ===== MOBILE STYLES ===== */
+.smart-trading.is-mobile {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #0d1421;
+  touch-action: manipulation;
+}
+
+/* Mobile top bar */
+.m-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  background: #1e2329;
+  border-bottom: 1px solid #2b2b43;
+  flex-shrink: 0;
+}
+.m-title {
+  margin: 0;
+  font-size: 17px;
+  color: #f0b90b;
+  font-weight: 600;
+}
+.m-top-actions {
+  display: flex;
+  gap: 4px;
+}
+.m-icon-btn {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: #d1d4dc;
+  cursor: pointer;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.m-icon-btn:active { background: rgba(255, 255, 255, 0.08); }
+
+/* Agent card carousel */
+.m-agent-carousel {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.m-agent-carousel::-webkit-scrollbar { display: none; }
+
+.m-agent-card {
+  flex: 0 0 85vw;
+  max-width: 320px;
+  scroll-snap-align: start;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #2b2b43;
+  border-radius: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m-agent-card:active { background: rgba(255, 255, 255, 0.08); }
+.m-agent-card.active {
+  border-color: #409EFF;
+  background: rgba(64, 158, 255, 0.08);
+}
+.m-agent-card.disabled { opacity: 0.5; }
+
+.m-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.m-source-dot { font-size: 10px; }
+.m-source-dot.source-connected { color: #67C23A; }
+.m-source-dot.source-warning { color: #E6A23C; }
+.m-source-dot.source-disconnected { color: #F56C6C; }
+.m-source-name { font-size: 15px; font-weight: 500; color: #fff; }
+
+.m-card-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #909399;
+}
+
+/* Mobile trading content */
+.m-trading-content {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Full-width action button */
+.m-action-bar {
+  padding: 8px 16px;
+  flex-shrink: 0;
+}
+.m-analyze-btn {
+  width: 100%;
+  min-height: 48px;
+  background: linear-gradient(135deg, #f0b90b, #d4a017);
+  border: none;
+  border-radius: 10px;
+  color: #1e2329;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m-analyze-btn:active { opacity: 0.85; }
+
+/* Fixed bottom chat input */
+.m-chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  background: #1e2329;
+  border-top: 1px solid #2b2b43;
+  flex-shrink: 0;
+  min-height: 60px;
+}
+.m-chat-input {
+  flex: 1;
+  padding: 10px 14px;
+  background: #2a2a3a;
+  border: 1px solid #3a3a4a;
+  border-radius: 20px;
+  color: #fff;
+  font-size: 14px;
+  outline: none;
+  min-height: 44px;
+}
+.m-chat-input::placeholder { color: #666; }
+.m-chat-input:focus { border-color: #409EFF; }
+.m-chat-send {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #409EFF;
+  border: none;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m-chat-send:active { opacity: 0.8; }
+
+/* Full-screen agent detail overlay */
+.m-agent-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.m-agent-detail {
+  width: 100%;
+  max-width: 400px;
+  background: #1e2329;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.m-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #2b2b43;
+}
+.m-detail-header h3 { margin: 0; color: #f0b90b; font-size: 17px; }
+.m-close-btn {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: #999;
+  font-size: 24px;
+  cursor: pointer;
+}
+.m-detail-body { padding: 20px; }
+.m-detail-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  color: #d1d4dc;
+}
+.m-switch-btn {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 16px;
+  background: #409EFF;
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m-switch-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.m-switch-btn:active:not(:disabled) { opacity: 0.8; }
+
+/* Transitions */
+.m-expand-enter-active, .m-expand-leave-active { transition: opacity 0.25s; }
+.m-expand-enter-from, .m-expand-leave-to { opacity: 0; }
+
+/* Hide desktop layout elements on mobile */
+@media (max-width: 767px) {
+  .status-bar, .trading-main { display: none; }
 }
 </style>

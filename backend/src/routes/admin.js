@@ -5,6 +5,71 @@ const { authenticateToken, requireAdmin } = require('../middleware/auth');
 const bcrypt = require('bcryptjs');
 const { User } = require('../models');
 const { Op } = require('sequelize');
+const { sequelize, Strategy, Announcement, Feedback, Trade } = require('../models');
+
+// GET /api/admin/stats — real counts from database
+router.get('/stats', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const [totalUsers, totalStrategies, totalAnnouncements] = await Promise.all([
+      User.count(),
+      Strategy.count().catch(() => 0),
+      Announcement.count().catch(() => 0)
+    ]);
+    res.json({
+      success: true,
+      data: {
+        totalUsers,
+        totalStrategies,
+        totalAnnouncements,
+        onlineUsers: 0
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/admin/activities — recent user registrations and actions
+router.get('/activities', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const recentUsers = await User.findAll({
+      order: [['created_at', 'DESC']],
+      limit: 10,
+      attributes: ['id', 'username', 'created_at']
+    });
+    const activities = recentUsers.map(u => ({
+      id: u.id,
+      type: 'user',
+      description: `新用户 ${u.username} 注册成功`,
+      createdAt: u.created_at
+    }));
+    res.json({ success: true, data: activities });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/admin/system-status — real system health check
+router.get('/system-status', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    let dbOk = false;
+    try {
+      await sequelize.authenticate();
+      dbOk = true;
+    } catch (e) {}
+    res.json({
+      success: true,
+      data: {
+        database: dbOk,
+        websocket: true,
+        aiService: false,
+        load: '正常'
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
 
 // 创建测试管理员（无需认证，仅用于开发测试）
 router.post('/create-test-admin', async (req, res) => {
@@ -633,6 +698,176 @@ router.post('/system/settings/initialize', authenticateToken, requireAdmin, asyn
       message: '初始化默认设置失败',
       error: error.message
     });
+  }
+});
+
+// ========================================
+//         资金管理 & 交易记录
+// ========================================
+
+// GET /api/admin/users/:userId/account — get one user's fund summary
+router.get('/users/:userId/account', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const user = await User.findByPk(userId);
+    if (!user) return res.status(404).json({ success: false, message: '用户不存在' });
+
+    const trades = await Trade.findAll({
+      where: { user_id: userId, status: 'filled' }
+    });
+
+    const initialFunds = 1000000.00;
+    let totalProfit = 0, positionCost = 0, positionValue = 0;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    let todayProfit = 0;
+
+    trades.forEach(trade => {
+      if (trade.isClosed && trade.profit) {
+        totalProfit += parseFloat(trade.profit);
+        if (trade.closedAt && new Date(trade.closedAt) >= today) {
+          todayProfit += parseFloat(trade.profit);
+        }
+      } else if (!trade.isClosed && trade.side === 'buy') {
+        positionCost += parseFloat(trade.amount);
+        positionValue += parseFloat(trade.amount);
+      }
+    });
+
+    const availableFunds = initialFunds + totalProfit - positionCost;
+    res.json({
+      success: true,
+      data: {
+        userId: parseInt(userId),
+        username: user.username,
+        initialFunds,
+        availableFunds: parseFloat(availableFunds.toFixed(2)),
+        totalAssets: parseFloat((availableFunds + positionValue).toFixed(2)),
+        totalProfit: parseFloat(totalProfit.toFixed(2)),
+        todayProfit: parseFloat(todayProfit.toFixed(2)),
+        positionValue: parseFloat(positionValue.toFixed(2)),
+        tradeCount: trades.length
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/admin/funds — all users fund overview
+router.get('/funds', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const users = await User.findAll({
+      attributes: ['id', 'username', 'email', 'status', 'createdAt']
+    });
+
+    const initialFunds = 1000000.00;
+    const fundsData = await Promise.all(users.map(async (user) => {
+      const trades = await Trade.findAll({
+        where: { user_id: user.id, status: 'filled' }
+      });
+      let totalProfit = 0, positionCost = 0;
+      trades.forEach(trade => {
+        if (trade.isClosed && trade.profit) totalProfit += parseFloat(trade.profit);
+        else if (!trade.isClosed && trade.side === 'buy') positionCost += parseFloat(trade.amount);
+      });
+      const availableFunds = initialFunds + totalProfit - positionCost;
+      return {
+        userId: user.id,
+        username: user.username,
+        email: user.email,
+        status: user.status,
+        initialFunds,
+        availableFunds: parseFloat(availableFunds.toFixed(2)),
+        totalProfit: parseFloat(totalProfit.toFixed(2)),
+        tradeCount: trades.length,
+        registeredAt: user.createdAt
+      };
+    }));
+
+    res.json({ success: true, data: fundsData });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/admin/trades — all users trade records with filters
+router.get('/trades', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { userId, symbol, side, status, type, startDate, endDate, page = 1, pageSize = 20 } = req.query;
+    const where = {};
+    if (userId) where.user_id = userId;
+    if (symbol) where.symbol = { [Op.like]: `%${symbol}%` };
+    if (side) where.side = side;
+    if (status) where.status = status;
+    if (type) where.type = type;
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) where.createdAt[Op.gte] = new Date(startDate);
+      if (endDate) where.createdAt[Op.lte] = new Date(endDate + ' 23:59:59');
+    }
+
+    const offset = (parseInt(page) - 1) * parseInt(pageSize);
+    const { count, rows } = await Trade.findAndCountAll({
+      where,
+      include: [{ model: User, attributes: ['username', 'email'], as: 'user' }],
+      order: [['createdAt', 'DESC']],
+      limit: parseInt(pageSize),
+      offset
+    });
+
+    res.json({
+      success: true,
+      data: rows,
+      total: count,
+      page: parseInt(page),
+      pageSize: parseInt(pageSize)
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/admin/users/:userId/trades — one user's trade records
+router.get('/users/:userId/trades', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const { page = 1, pageSize = 20 } = req.query;
+    const offset = (parseInt(page) - 1) * parseInt(pageSize);
+
+    const { count, rows } = await Trade.findAndCountAll({
+      where: { user_id: userId },
+      order: [['createdAt', 'DESC']],
+      limit: parseInt(pageSize),
+      offset
+    });
+
+    res.json({ success: true, data: rows, total: count });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ============ AKShare Version Management ============
+const akshareUpdater = require('../services/akshareUpdater');
+
+// GET /api/admin/akshare/status
+router.get('/akshare/status', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const status = akshareUpdater.getStatus();
+    res.json({ success: true, data: status });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/admin/akshare/check — manual trigger
+router.post('/akshare/check', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    console.log('🔧 Admin triggered AKShare version check');
+    const result = await akshareUpdater.checkAndUpdate(true);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
