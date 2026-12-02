@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="icon" type="image/svg+xml" href="/vite.svg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KHY-Quant 量化交易系统</title>
+    <style>
+      /* 🔧 修复：添加基础样式确保页面正常显示 */
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        background-color: #f5f7fa;
+      }
+      
+      #app {
+        min-height: 100vh;
+      }
+      
+      /* 🔧 修复：加载状态样式 */
+      .loading {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        font-size: 18px;
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div class="loading">正在加载量化交易系统...</div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

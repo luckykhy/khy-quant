@@ -1,0 +1,177 @@
+﻿const express = require('express');
+const router = express.Router();
+const klineDataService = require('../services/klineDataService');
+const { authMiddleware } = require('../middleware/auth');
+const { spawn } = require('child_process');
+const path = require('path');
+
+/**
+ * 获取K线数据
+ * GET /api/kline-data/:symbol
+ */
+router.get('/:symbol', authMiddleware, async (req, res) => {
+  try {
+    const { symbol } = req.params;
+    const { period = 'daily', startDate, endDate, limit = 1000 } = req.query;
+    
+    console.log(`📊 获取K线数据: ${symbol}, ${period}`);
+    
+    const data = await klineDataService.getKlineData(
+      symbol, 
+      period, 
+      startDate, 
+      endDate, 
+      parseInt(limit)
+    );
+    
+    res.json({
+      success: true,
+      data: data,
+      count: data.length
+    });
+  } catch (error) {
+    console.error('获取K线数据失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '获取K线数据失败',
+      error: error.message
+    });
+  }
+});
+
+/**
+ * 同步K线数据
+ * POST /api/kline-data/sync
+ */
+router.post('/sync', authMiddleware, async (req, res) => {
+  try {
+    const { symbol, name, period = 'daily', startDate, endDate } = req.body;
+    
+    if (!symbol) {
+      return res.status(400).json({
+        success: false,
+        message: '标的代码不能为空'
+      });
+    }
+    
+    console.log(`🔄 同步K线数据: ${symbol}, ${period}`);
+    
+    // 调用Python脚本获取历史数据
+    const pythonScript = path.join(__dirname, '../services/adataService.py');
+    const pythonCmd = require('../utils/pythonPath').findPython();
+    const args = ['historical', symbol, period];
+    
+    if (startDate) args.push(startDate);
+    if (endDate) args.push(endDate);
+    
+    let python;
+    try {
+      python = spawn(pythonCmd, [pythonScript, ...args]);
+    } catch (spawnError) {
+      console.error('❌ 无法启动Python进程:', spawnError.message);
+      return res.status(500).json({
+        success: false,
+        message: 'Python不可用,无法同步K线数据',
+        error: spawnError.message
+      });
+    }
+    
+    let dataString = '';
+    let errorString = '';
+    
+    // 🔥 添加错误事件监听器
+    python.on('error', (error) => {
+      console.error('❌ Python进程错误:', error.message);
+      errorString += `Python进程错误: ${error.message}`;
+    });
+    
+    python.stdout.on('data', (data) => {
+      dataString += data.toString();
+    });
+    
+    python.stderr.on('data', (data) => {
+      errorString += data.toString();
+    });
+    
+    python.on('close', async (code) => {
+      if (code !== 0) {
+        console.error('Python脚本执行失败:', errorString);
+        return res.status(500).json({
+          success: false,
+          message: 'Python脚本执行失败',
+          error: errorString
+        });
+      }
+      
+      try {
+        const result = JSON.parse(dataString);
+        
+        if (result.success && result.data && result.data.length > 0) {
+          // 保存到数据库
+          const saveResult = await klineDataService.saveKlineData(
+            symbol,
+            name,
+            period,
+            result.data
+          );
+          
+          res.json({
+            success: true,
+            message: '同步完成',
+            data: {
+              count: saveResult.count,
+              source: 'AData'
+            }
+          });
+        } else {
+          res.json({
+            success: false,
+            message: '未获取到数据',
+            error: result.error
+          });
+        }
+      } catch (parseError) {
+        console.error('解析Python输出失败:', parseError);
+        res.status(500).json({
+          success: false,
+          message: '解析数据失败',
+          error: parseError.message
+        });
+      }
+    });
+  } catch (error) {
+    console.error('同步K线数据失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '同步K线数据失败',
+      error: error.message
+    });
+  }
+});
+
+/**
+ * 获取数据统计信息
+ * GET /api/kline-data/:symbol/stats
+ */
+router.get('/:symbol/stats', authMiddleware, async (req, res) => {
+  try {
+    const { symbol } = req.params;
+    const { period = 'daily' } = req.query;
+    
+    const stats = await klineDataService.getDataStats(symbol, period);
+    
+    res.json({
+      success: true,
+      data: stats
+    });
+  } catch (error) {
+    console.error('获取统计信息失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '获取统计信息失败',
+      error: error.message
+    });
+  }
+});
+
+module.exports = router;

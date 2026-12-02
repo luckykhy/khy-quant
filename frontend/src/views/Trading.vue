@@ -1,0 +1,2666 @@
+<template>
+  <div class="professional-trading" :class="{ 'mobile-mode': isMobile }">
+    <!-- 顶部股票信息栏 -->
+    <div class="stock-info-bar" :class="{ 'mobile': isMobile }">
+      <!-- PC端股票选择器 -->
+      <div class="stock-selector" v-if="!isMobile">
+        <el-select
+          v-model="selectedSymbol"
+          placeholder="选择标的"
+          @change="onSymbolChange"
+          class="symbol-select"
+          filterable
+        >
+          <!-- 🔥 显示所有标的,不再限制为自选标的 -->
+          <el-option
+            v-for="symbol in safeSymbolList"
+            :key="symbol.code"
+            :label="`${symbol.code} ${symbol.name}`"
+            :value="symbol.code"
+          >
+            <span class="option-code">{{ symbol.code }}</span>
+            <span class="option-name">{{ symbol.name }}</span>
+            <!-- 🔥 如果是自选标的,显示星标 -->
+            <el-icon v-if="isFavoriteSymbol(symbol.code)" style="color: #f7ba2a; margin-left: 8px;">
+              <StarFilled />
+            </el-icon>
+          </el-option>
+          <template v-if="safeSymbolList.length === 0">
+            <el-option disabled value="" label="正在加载标的列表..." />
+          </template>
+        </el-select>
+      </div>
+
+      <!-- 移动端标的选择器 - 右上角 -->
+      <MobileSymbolSelector
+        v-if="isMobile"
+        :current-symbol="selectedSymbol"
+        :symbols="safeSymbolList"
+        :loading="loadingSymbols"
+        @select="onSymbolChange"
+        class="mobile-symbol-selector-wrapper"
+      />
+
+      <!-- 移动端紧凑布局 -->
+      <div class="current-stock" :class="{ 'mobile': isMobile }">
+        <span class="symbol">{{ currentStock.code }}</span>
+        <span class="name" v-if="!isMobile">{{ currentStock.name }}</span>
+        <span class="price" :class="getPriceClass(currentStock.change)">
+          {{ currentStock.price || '--' }}
+        </span>
+        <span class="change" :class="getPriceClass(currentStock.change)">
+          {{ currentStock.change > 0 ? '+' : '' }}{{ currentStock.change || '--' }}
+          ({{ currentStock.changePercent || '--' }}%)
+        </span>
+      </div>
+      
+      <!-- 移动端隐藏详细信息 -->
+      <div class="stock-details" v-if="!isMobile">
+        <span class="detail-item">开: <span class="value">{{ currentStock.open }}</span></span>
+        <span class="detail-item">高: <span class="value price-up">{{ currentStock.high }}</span></span>
+        <span class="detail-item">低: <span class="value price-down">{{ currentStock.low }}</span></span>
+        <span class="detail-item">昨收: <span class="value">{{ currentStock.prevClose }}</span></span>
+        <span class="detail-item">量: <span class="value">{{ formatVolume(currentStock.volume) }}</span></span>
+        <span class="detail-item">额: <span class="value">{{ formatAmount(currentStock.amount) }}</span></span>
+      </div>
+    </div>
+
+    <!-- 主要内容区域 -->
+    <div class="main-content">
+      <!-- 左侧智能策略面板 - 移动端隐藏 -->
+      <div class="left-panel" v-if="!isMobile" :class="{ 'is-collapsed': isLeftPanelCollapsed }">
+        <IntelligentStrategySelector
+          v-if="!isLeftPanelCollapsed"
+          :current-symbol="selectedSymbol"
+          :market-data="currentStock"
+          @strategy-selected="handleStrategySelected"
+          @strategy-applied="handleStrategyApplied"
+          @signals-generated="handleSignalsGenerated"
+        />
+        
+        <!-- 左侧面板收缩按钮 -->
+        <div class="left-panel-toggle-btn" @click="toggleLeftPanel">
+          <el-icon>
+            <DArrowRight v-if="isLeftPanelCollapsed" />
+            <DArrowLeft v-else />
+          </el-icon>
+        </div>
+      </div>
+
+      <!-- 中间K线图区域 -->
+      <div class="center-panel" :class="{ 'full-width': isLeftPanelCollapsed || isMobile }">
+        <!-- 策略信号控制栏 -->
+        <div class="strategy-control-bar" v-if="loadedStrategy">
+          <div class="strategy-info">
+            <span class="strategy-name">{{ loadedStrategy.name }}</span>
+            <el-tag :type="getStrategyStatusColor(loadedStrategy.status)" size="small">
+              {{ getStrategyStatusText(loadedStrategy.status) }}
+            </el-tag>
+            <span class="strategy-symbol">{{ currentStock.code }}</span>
+          </div>
+          <div class="strategy-actions">
+            <el-button size="small" @click="refreshStrategySignals" :loading="loadingSignals">
+              <el-icon><Refresh /></el-icon>
+              刷新信号
+            </el-button>
+            <el-button size="small" type="danger" @click="unloadStrategy">
+              卸载策略
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 新的简洁交易界面 -->
+        <div class="unified-interface-container">
+          <SimpleTradingInterface
+            :contract="selectedSymbol"
+            :contract-name="currentStock.name"
+            :period="currentPeriod"
+            :signals="strategySignals"
+            :auxiliary-data="strategyAuxiliaryData"
+            :loaded-strategy="loadedStrategy"
+            :current-price="currentStock.price"
+            :available-funds="accountInfo.availableFunds"
+            @contract-change="handleContractChange"
+            @period-change="handlePeriodChange"
+            @signal-loaded="handleSignalLoaded"
+            @order-placed="handleOrderPlaced"
+            @price-update="handlePriceUpdate"
+            @navigate-to-backtest-analysis="handleNavigateToBacktestAnalysis"
+          />
+        </div>
+
+        <!-- 副图指标 -->
+        <div class="sub-charts">
+          <div class="volume-chart">
+            <!-- 成交量图表 -->
+          </div>
+          <div class="indicator-chart" v-if="selectedIndicators && selectedIndicators.length > 1">
+            <!-- 技术指标图表 -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 移动端：浮动交易按钮 -->
+    <button 
+      v-if="isMobile && drawerState !== 'expanded'" 
+      class="floating-trade-btn"
+      @click="openTradeDrawer"
+    >
+      <el-icon :size="24"><TrendCharts /></el-icon>
+      <span>交易</span>
+    </button>
+
+    <!-- 移动端：底部抽屉式交易面板 -->
+    <BottomDrawer v-if="isMobile" v-model="drawerState">
+      <div class="mobile-trading-panel">
+        <h3 style="margin: 0 0 16px 0; color: #fff;">快速交易</h3>
+        <ModernTradingPanel
+          :current-symbol="selectedSymbol"
+          :current-price="currentStock.price"
+          :available-funds="accountInfo.availableFunds"
+        />
+      </div>
+    </BottomDrawer>
+
+    <!-- 桌面端：底部状态栏 -->
+    <div class="bottom-status" v-if="!isMobile">
+      <div class="status-left">
+        <span class="status-item">连接状态: 已连接</span>
+        <span class="status-item">延迟: 15ms</span>
+        <span class="status-item">更新时间: {{ lastUpdateTime }}</span>
+      </div>
+      <div class="status-right">
+        <span class="status-item" v-if="selectedSymbol === 'sh000300'">
+          {{ currentStock.name }}: {{ currentStock.price }} 
+          <span :class="getPriceClass(currentStock.change)">
+            ({{ currentStock.change > 0 ? '+' : '' }}{{ currentStock.changePercent }}%)
+          </span>
+        </span>
+        <template v-else>
+          <span class="status-item">当前: {{ currentStock.name }} {{ currentStock.price }}</span>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { Refresh, Loading, DArrowLeft, DArrowRight, TrendCharts } from '@element-plus/icons-vue'
+import SimpleTradingInterface from '@/components/SimpleTradingInterface.vue'
+import IntelligentStrategySelector from '@/components/IntelligentStrategySelector.vue'
+import MobileStrategySelector from '@/components/MobileStrategySelector.vue'
+import MobileSymbolSelector from '@/components/MobileSymbolSelector.vue'
+import BottomDrawer from '@/components/BottomDrawer.vue'
+import ModernTradingPanel from '@/components/ModernTradingPanel.vue'
+import { useStrategyStore } from '@/stores/strategyStore'
+import { executeStrategy } from '@/api/strategy'
+import request from '@/utils/request'
+import { ensureArray, addArrayWatchGuard, validateApiArrayField } from '@/utils/arrayGuards'
+import { useResponsive } from '@/composables/useResponsive'
+import { tradeAPI } from '@/api/trade'
+import priceDataService from '@/services/priceDataService' // 🔥 新增：导入价格数据服务
+
+const router = useRouter()
+
+// 响应式布局管理器
+const { isMobile, isTablet, isDesktop, isPortrait, isLandscape, viewportMode, getMobileConfig } = useResponsive()
+
+// 底部抽屉状态 - 默认为collapsed状态,通过浮动按钮打开
+const drawerState = ref('collapsed')
+
+// 打开交易抽屉
+const openTradeDrawer = () => {
+  drawerState.value = 'peek'
+}
+
+// 移动端策略选择器状态
+const showMobileStrategySelector = ref(false)
+
+// 账户信息
+const accountInfo = ref({
+  availableFunds: 100000,
+  totalAssets: 180373,
+  marketValue: 130373,
+  todayProfit: 80373,
+  profitRate: 44.65
+})
+
+// 🔥 获取账户信息
+const fetchAccountInfo = async () => {
+  try {
+    const response = await tradeAPI.getAccount()
+    if (response.success) {
+      accountInfo.value = response.data
+      console.log('✅ 账户信息已更新:', accountInfo.value)
+    }
+  } catch (error) {
+    console.error('❌ 获取账户信息失败:', error)
+    // 保持默认值，不影响用户体验
+  }
+}
+
+// 金融工具列表
+const symbolList = ref([])
+
+// 策略加载相关
+const loadedStrategy = ref(null) // 当前加载的策略
+const strategySignals = ref([]) // 策略信号 - 确保始终是数组
+const strategyAuxiliaryData = ref({}) // 策略辅助数据
+
+// 🔥 添加watch守卫，确保数组变量始终是数组
+addArrayWatchGuard(symbolList, 'symbolList', watch)
+addArrayWatchGuard(strategySignals, 'strategySignals', watch)
+
+// 🔥 安全的 symbolList 计算属性，确保始终返回数组
+const safeSymbolList = computed(() => {
+  return ensureArray(symbolList.value, [], 'symbolList')
+})
+
+const indexList = computed(() => {
+  const symbols = ensureArray(symbolList.value, [], 'symbolList')
+  return symbols.filter(s => s.type === 'index')
+})
+
+const stockList = computed(() => {
+  const symbols = ensureArray(symbolList.value, [], 'symbolList')
+  return symbols.filter(s => s.type === 'stock')
+})
+
+const futuresList = computed(() => {
+  const symbols = ensureArray(symbolList.value, [], 'symbolList')
+  return symbols.filter(s => s.type === 'futures')
+})
+
+// 自选标的列表
+const favoriteStocks = ref(new Set())
+const symbolListLoading = ref(false) // 标的列表加载状态
+const loadingSymbols = ref(false) // 移动端标的加载状态
+
+const favoriteList = computed(() => {
+  // 🔥 确保 symbolList.value 是数组
+  const symbols = ensureArray(symbolList.value, [], 'symbolList')
+  
+  // 如果symbolList还在加载或为空,返回空数组
+  if (symbolListLoading.value || symbols.length === 0) {
+    return []
+  }
+  
+  // 如果没有自选标的,返回空数组
+  if (favoriteStocks.value.size === 0) {
+    return []
+  }
+  
+  // 从symbolList中筛选出自选标的
+  // 注意: favoriteStocks存储的是不带前缀的代码(如'600000'),而symbolList的code可能带前缀(如'sh600000')
+  // 所以需要去掉前缀进行匹配
+  const result = symbols.filter(s => {
+    // 去掉sh/sz前缀
+    const codeWithoutPrefix = s.code.replace(/^(sh|sz)/, '')
+    
+    // 尝试两种匹配方式:
+    // 1. 直接匹配完整代码(如果favoriteStocks存储的是带前缀的)
+    // 2. 匹配去掉前缀后的代码(如果favoriteStocks存储的是不带前缀的)
+    return favoriteStocks.value.has(s.code) || favoriteStocks.value.has(codeWithoutPrefix)
+  })
+  
+  return result
+})
+
+const selectedSymbol = ref('sh000300') // 默认选择沪深300
+
+// 左侧面板收缩状态
+const isLeftPanelCollapsed = ref(false)
+
+// 切换左侧面板
+const toggleLeftPanel = () => {
+  isLeftPanelCollapsed.value = !isLeftPanelCollapsed.value
+  
+  console.log('📊 左侧面板折叠状态改变:', isLeftPanelCollapsed.value ? '已折叠' : '已展开')
+  
+  // 不再触发全局resize事件，避免影响右侧面板
+  // 图表会通过CSS flex自动调整大小
+}
+
+// 界面切换 - 移除，现在使用统一界面
+// const useProfessionalInterface = ref(false) // 已移除，使用统一界面
+
+// 策略状态管理
+const strategyStore = useStrategyStore()
+
+// 注意：loadedStrategy、strategySignals、strategyAuxiliaryData 已在前面声明（第180-183行）
+const showStrategySignals = ref(true) // 是否显示策略信号
+const loadingSignals = ref(false) // 是否正在加载信号
+
+// K线图数据（适配StrategyKLineChart格式）
+const chartData = ref({
+  kline: [],
+  indicators: {
+    ma5: [],
+    ma10: [],
+    ma20: [],
+    ma30: []
+  }
+})
+
+// 策略实时状态
+const strategyRealTimeStats = ref({
+  totalReturn: 0,
+  todayReturn: 0,
+  totalTrades: 0,
+  winRate: 0,
+  maxDrawdown: 0,
+  sharpeRatio: 0
+})
+
+// 最新信号
+const latestSignals = ref([])
+
+// 策略运行状态更新定时器
+let strategyStatusTimer = null
+
+// 当前股票信息（初始值为0，等待SimpleTradingInterface发送真实价格）
+const currentStock = ref({
+  code: selectedSymbol.value, // 🔥 修复：使用 selectedSymbol 的值，而不是硬编码
+  name: '加载中...', // 🔥 修复：初始值改为"加载中..."，等待真实数据
+  price: 0,
+  open: 0,
+  high: 0,
+  low: 0,
+  volume: 0,
+  amount: 0,
+  change: 0,
+  changePercent: 0,
+  prevClose: 0,
+  dataSource: '加载中...' // 新增：数据源标记
+})
+
+// 图表相关
+const currentPeriod = ref('1d')
+const lastUpdateTime = ref('')
+const selectedIndicators = ref(['MA']) // 添加缺失的指标选择
+
+// 时间周期选项（保留供将来使用）
+const timePeriods = [
+  { label: '1分', value: '1m' },
+  { label: '5分', value: '5m' },
+  { label: '15分', value: '15m' },
+  { label: '30分', value: '30m' },
+  { label: '1小时', value: '1h' },
+  { label: '日线', value: '1d' },
+  { label: '周线', value: '1w' },
+  { label: '月线', value: '1M' }
+]
+
+// 获取当前工具类型
+const currentInstrumentType = computed(() => {
+  // 🔥 确保 symbolList.value 是数组
+  if (!Array.isArray(symbolList.value)) {
+    return 'stock'
+  }
+  const symbol = symbolList.value.find(s => s.code === selectedSymbol.value)
+  return symbol ? symbol.type : 'stock'
+})
+
+// 是否为指数
+const isIndex = computed(() => currentInstrumentType.value === 'index')
+
+// 是否为期货
+const isFutures = computed(() => currentInstrumentType.value === 'futures')
+
+// 计算属性
+const getPriceClass = (change) => {
+  if (change > 0) return 'price-up'
+  if (change < 0) return 'price-down'
+  return 'price-flat'
+}
+
+const priceChangeClass = computed(() => {
+  return currentStock.value.change >= 0 ? 'price-up' : 'price-down'
+})
+
+const priceChangeText = computed(() => {
+  const change = currentStock.value.change
+  return `${change >= 0 ? '+' : ''}${change.toFixed(2)}`
+})
+
+const pricePercentText = computed(() => {
+  const percent = currentStock.value.changePercent
+  return `${percent >= 0 ? '+' : ''}${percent.toFixed(2)}%`
+})
+
+// 方法
+function formatVolume(volume) {
+  if (!volume && volume !== 0) return '-'
+  if (typeof volume !== 'number') return '-'
+  if (volume >= 100000000) {
+    return (volume / 100000000).toFixed(2) + '亿'
+  } else if (volume >= 10000) {
+    return (volume / 10000).toFixed(2) + '万'
+  }
+  return volume.toString()
+}
+
+function formatAmount(amount) {
+  if (!amount && amount !== 0) return '-'
+  if (typeof amount !== 'number') return '-'
+  if (amount >= 100000000) {
+    return (amount / 100000000).toFixed(2) + '亿'
+  } else if (amount >= 10000) {
+    return (amount / 10000).toFixed(2) + '万'
+  }
+  return amount.toString()
+}
+
+function formatTime(timestamp) {
+  return timestamp
+}
+
+// 🔥 新增: 判断是否为自选标的
+function isFavoriteSymbol(code) {
+  // 去掉sh/sz前缀
+  const codeWithoutPrefix = code.replace(/^(sh|sz)/, '')
+  return favoriteStocks.value.has(code) || favoriteStocks.value.has(codeWithoutPrefix)
+}
+
+// 股票选择变化
+async function onSymbolChange(symbol) {
+  console.log('🔄 切换股票:', symbol)
+  selectedSymbol.value = symbol
+  
+  // 更新当前股票信息
+  const symbolInfo = symbolList.value.find(s => s.code === symbol)
+  if (symbolInfo) {
+    currentStock.value.code = symbol
+    currentStock.value.name = symbolInfo.name
+    console.log('✅ 从symbolList找到股票名称:', symbolInfo.name)
+  } else {
+    // 🔥 备用方案：如果symbolList中找不到，使用映射表
+    currentStock.value.code = symbol
+    currentStock.value.name = getInstrumentNameFallback(symbol)
+    console.warn('⚠️ symbolList中未找到股票，使用备用名称:', currentStock.value.name)
+  }
+  
+  // 🔥 不再单独加载市场数据和实时行情
+  // SimpleTradingInterface会自动加载K线数据，并通过handlePriceUpdate事件更新价格
+  // 这样可以确保所有地方显示的价格都来自同一个数据源
+  console.log('📊 等待SimpleTradingInterface加载数据并更新价格...')
+  
+  // 如果有加载的策略，重新获取信号
+  if (loadedStrategy.value) {
+    await loadStrategySignals(loadedStrategy.value, symbol)
+  }
+}
+
+// 🔥 新增：备用的股票名称获取函数
+function getInstrumentNameFallback(code) {
+  // 标准化代码为小写
+  const normalizedCode = code.toLowerCase()
+  
+  // 常见股票/指数代码映射（使用完整代码，包含前缀）
+  const nameMap = {
+    // 上海市场指数
+    'sh000001': '上证指数',
+    'sh000016': '上证50',
+    'sh000300': '沪深300',
+    'sh000688': '科创50',
+    'sh000852': '中证1000',
+    'sh000905': '中证500',
+    // 深圳市场指数
+    'sz399001': '深证成指',
+    'sz399006': '创业板指',
+    // ETF
+    'sh510300': '沪深300ETF',
+    'sh510500': '中证500ETF',
+    'sh512100': '中证1000ETF',
+    'sz159915': '创业板ETF',
+    'sz159919': '沪深300ETF',
+    'sh588000': '科创50ETF',
+    // 上海市场股票
+    'sh600000': '浦发银行',
+    'sh600519': '贵州茅台',
+    'sh601288': '农业银行',
+    'sh601318': '中国平安',
+    'sh601398': '工商银行',
+    'sh601857': '中国石油',
+    'sh601988': '中国银行',
+    // 深圳市场股票
+    'sz000001': '平安银行',
+    'sz000002': '万科A',
+    'sz000858': '五粮液',
+    'sz002594': '比亚迪'
+  }
+  
+  // 先尝试完整代码匹配
+  if (nameMap[normalizedCode]) {
+    return nameMap[normalizedCode]
+  }
+  
+  // 移除前缀用于期货代码检测
+  const cleanCode = code.replace(/^(sh|sz|SH|SZ)/, '')
+  
+  // 期货代码映射
+  if (/^IF\d{4}$/.test(cleanCode)) return '沪深300股指期货'
+  if (/^IC\d{4}$/.test(cleanCode)) return '中证500股指期货'
+  if (/^IH\d{4}$/.test(cleanCode)) return '上证50股指期货'
+  if (/^IM\d{4}$/.test(cleanCode)) return '中证1000股指期货'
+  
+  // 返回默认显示代码
+  return `合约 ${code}`
+}
+
+// 🔥 新增：监听 selectedSymbol 变化，自动更新股票名称
+watch(selectedSymbol, (newSymbol) => {
+  console.log('👀 监听到 selectedSymbol 变化:', newSymbol)
+  const symbolInfo = symbolList.value.find(s => s.code === newSymbol)
+  if (symbolInfo) {
+    currentStock.value.name = symbolInfo.name
+    currentStock.value.code = newSymbol
+    console.log('✅ watch更新股票名称:', symbolInfo.name)
+  } else if (symbolList.value.length > 0) {
+    // 只有在 symbolList 已加载的情况下才使用备用名称
+    currentStock.value.name = getInstrumentNameFallback(newSymbol)
+    currentStock.value.code = newSymbol
+    console.log('⚠️ watch使用备用名称:', currentStock.value.name)
+  }
+})
+
+// 策略相关方法
+function getStrategyStatusColor(status) {
+  const colorMap = {
+    active: 'success',
+    paused: 'warning',
+    stopped: 'info',
+    error: 'danger'
+  }
+  return colorMap[status] || 'info'
+}
+
+function getStrategyStatusText(status) {
+  const textMap = {
+    active: '运行中',
+    paused: '已暂停',
+    stopped: '已停止',
+    error: '错误'
+  }
+  return textMap[status] || status
+}
+
+// 加载策略到交易界面
+async function loadStrategyToTrading(strategy) {
+  if (!strategy) return
+  
+  try {
+    loadingSignals.value = true
+    loadedStrategy.value = strategy
+    
+    console.log('🔄 加载策略到交易界面:', strategy.name)
+    
+    // 获取策略信号
+    await loadStrategySignals(strategy, selectedSymbol.value)
+    
+    // 初始化策略状态
+    await updateStrategyStats()
+    updateLatestSignals()
+    
+    // 如果策略是运行状态，开始状态更新
+    if (strategy.status === 'active') {
+      startStrategyStatusUpdate()
+    }
+    
+    ElMessage.success(`策略 "${strategy.name}" 已加载到交易界面`)
+  } catch (error) {
+    console.error('加载策略失败:', error)
+    ElMessage.error('加载策略失败: ' + error.message)
+    loadedStrategy.value = null
+  } finally {
+    loadingSignals.value = false
+  }
+}
+
+// 获取策略信号
+async function loadStrategySignals(strategy, symbol) {
+  try {
+    console.log('🔄 获取策略信号:', strategy.name, symbol)
+    
+    // 获取认证 token
+    const token = localStorage.getItem('token')
+    if (!token) {
+      console.warn('⚠️ 未找到认证 token，尝试本地执行策略代码')
+      // 如果没有 token，尝试本地执行策略代码
+      await executeStrategyLocally(strategy, symbol)
+      return
+    }
+    
+    // 使用策略类型执行API而不是策略ID执行API
+    // 注意：request的baseURL已经包含/api，所以这里不需要再加/api前缀
+    const strategyType = strategy.type || strategy.id // 优先使用type，如果没有则使用id
+    const response = await request.post(`/strategies/${strategyType}/execute`, {
+      symbol: symbol,
+      startDate: null,
+      endDate: null
+    }, {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    })
+    
+    if (response.success) {
+      // 🔥 使用validateApiArrayField验证信号数据
+      strategySignals.value = validateApiArrayField(response, 'data.signals', [])
+      strategyAuxiliaryData.value = response.data.auxiliaryData || {}
+      
+      console.log('✅ 策略信号加载成功:', {
+        signals: strategySignals.value.length,
+        auxiliaryData: Object.keys(strategyAuxiliaryData.value)
+      })
+    } else {
+      throw new Error(response.message || '获取策略信号失败')
+    }
+  } catch (error) {
+    console.error('❌ 获取策略信号失败:', error)
+    
+    // 如果 API 调用失败，尝试本地执行策略代码
+    if (error.response?.status === 401 || error.code === 'ERR_BAD_REQUEST') {
+      console.log('🔄 API 调用失败，尝试本地执行策略代码...')
+      try {
+        await executeStrategyLocally(strategy, symbol)
+        return
+      } catch (localError) {
+        console.error('❌ 本地执行策略也失败:', localError)
+      }
+    }
+    
+    strategySignals.value = []
+    strategyAuxiliaryData.value = {}
+    throw error
+  }
+}
+
+// 本地执行策略代码
+async function executeStrategyLocally(strategy, symbol) {
+  try {
+    console.log('🔄 本地执行策略代码:', strategy.name)
+    
+    if (!strategy.code) {
+      throw new Error('策略代码为空')
+    }
+    
+    // 生成模拟K线数据
+    const mockKlineData = await generateKLineData(symbol) // 🔥 修复：添加await
+    
+    // 检测策略入口函数
+    const entryFunctions = ['strategy', 'execute', 'run', 'main', 'trade']
+    let strategyFunction = null
+    let entryFunctionName = null
+    
+    for (const funcName of entryFunctions) {
+      if (strategy.code.includes(`function ${funcName}`)) {
+        entryFunctionName = funcName
+        break
+      }
+    }
+    
+    if (!entryFunctionName) {
+      throw new Error('未找到策略入口函数（strategy/execute/run/main/trade）')
+    }
+    
+    console.log('✅ 检测到策略入口函数:', entryFunctionName)
+    
+    // 创建策略执行环境
+    try {
+      strategyFunction = new Function('data', 'params', `
+        ${strategy.code}
+        return ${entryFunctionName}(data, params);
+      `)
+    } catch (syntaxError) {
+      console.error('❌ 策略代码语法错误:', syntaxError)
+      throw new Error('策略代码语法错误: ' + syntaxError.message)
+    }
+    
+    // 执行策略
+    const params = strategy.parameters || {}
+    const result = strategyFunction(mockKlineData, params)
+    
+    console.log('✅ 策略执行完成，结果类型:', typeof result, Array.isArray(result) ? '数组' : '对象')
+    
+    // 处理策略返回结果
+    if (Array.isArray(result)) {
+      // 旧格式：直接返回信号数组
+      strategySignals.value = result.filter(s => s.type === 'buy' || s.type === 'sell')
+      strategyAuxiliaryData.value = {}
+      console.log('📊 使用旧格式（数组），信号数量:', strategySignals.value.length)
+    } else if (result && typeof result === 'object') {
+      // 新格式：返回 { signals, auxiliaryData }
+      strategySignals.value = Array.isArray(result.signals) ? result.signals : []
+      strategyAuxiliaryData.value = result.auxiliaryData || {}
+      console.log('📊 使用新格式（对象），信号数量:', strategySignals.value.length, '辅助线数量:', Object.keys(strategyAuxiliaryData.value).length)
+    } else {
+      throw new Error('策略返回格式不正确')
+    }
+    
+    console.log('✅ 本地策略执行成功:', {
+      signals: strategySignals.value.length,
+      auxiliaryData: Object.keys(strategyAuxiliaryData.value),
+      signalsPreview: Array.isArray(strategySignals.value) ? strategySignals.value.slice(0, 3) : []
+    })
+    
+    ElMessage.success(`本地执行策略成功，生成 ${strategySignals.value.length} 个信号`)
+    
+  } catch (error) {
+    console.error('❌ 本地执行策略失败:', error)
+    throw error
+  }
+}
+
+// 刷新策略信号
+async function refreshStrategySignals() {
+  if (!loadedStrategy.value) return
+  
+  try {
+    loadingSignals.value = true
+    await loadStrategySignals(loadedStrategy.value, selectedSymbol.value)
+    ElMessage.success('策略信号已刷新')
+  } catch (error) {
+    ElMessage.error('刷新策略信号失败')
+  } finally {
+    loadingSignals.value = false
+  }
+}
+
+// 切换策略信号显示
+function toggleStrategySignals() {
+  showStrategySignals.value = !showStrategySignals.value
+  ElMessage.info(showStrategySignals.value ? '已显示策略信号' : '已隐藏策略信号')
+}
+
+// 🔥 强制显示信号 - 智能策略检测和信号传输（适配StrategyKLineChart）
+function forceShowSignals() {
+  console.log('🚀 强制显示信号被触发')
+  
+  // 优先使用已加载的策略，如果没有则使用选中的策略
+  let targetStrategy = loadedStrategy.value || strategyStore.selectedStrategy
+  
+  if (!targetStrategy) {
+    ElMessage.warning('⚠️ 请先在左侧面板选择一个策略')
+    console.log('⚠️ 没有选择或加载的策略，无法显示信号')
+    return
+  }
+  
+  console.log('📊 使用策略:', targetStrategy.name)
+  console.log('📊 策略来源:', loadedStrategy.value ? '已加载策略' : '选中策略')
+  console.log('📊 当前选择的标的:', selectedSymbol.value)
+  
+  // 如果使用的是选中策略但未加载，先加载它
+  if (!loadedStrategy.value && strategyStore.selectedStrategy) {
+    console.log('🔄 自动加载选中的策略...')
+    loadStrategyToTrading(strategyStore.selectedStrategy)
+      .then(() => {
+        // 加载成功后再次调用显示信号
+        setTimeout(() => {
+          forceShowSignalsInternal(loadedStrategy.value)
+        }, 500)
+      })
+      .catch(error => {
+        console.error('❌ 自动加载策略失败:', error)
+        ElMessage.error('自动加载策略失败: ' + error.message)
+      })
+    return
+  }
+  
+  // 直接显示信号
+  forceShowSignalsInternal(targetStrategy)
+}
+
+// 内部信号显示函数 - 增强版本（适配StrategyKLineChart）
+function forceShowSignalsInternal(strategy) {
+  if (!strategy) return
+  
+  loadingSignals.value = true
+  
+  loadStrategySignals(strategy, selectedSymbol.value)
+    .then(() => {
+      console.log('✅ 策略信号重新加载成功')
+      
+      // 检查是否有信号数据
+      if (strategySignals.value && strategySignals.value.length > 0) {
+        console.log('📊 策略信号数据:', {
+          count: strategySignals.value.length,
+          signals: strategySignals.value
+        })
+        
+        // 确保信号显示开启
+        showStrategySignals.value = true
+        
+        ElMessage.success(`🎉 强制显示成功！显示了 ${strategySignals.value.length} 个策略信号`)
+      } else {
+        console.log('⚠️ 策略没有生成信号，使用备用测试信号')
+        
+        // 生成适配StrategyKLineChart格式的测试信号
+        const fallbackSignals = generateTestSignalsForStrategyChart(strategy.name)
+        
+        strategySignals.value = fallbackSignals
+        showStrategySignals.value = true
+        
+        ElMessage.warning(`⚠️ 策略暂无信号，显示了 ${fallbackSignals.length} 个测试信号`)
+      }
+    })
+    .catch(error => {
+      console.error('❌ 重新加载策略信号失败:', error)
+      
+      // 如果API调用失败，使用应急信号
+      const emergencySignals = generateTestSignalsForStrategyChart(strategy.name, 2)
+      
+      strategySignals.value = emergencySignals
+      showStrategySignals.value = true
+      
+      ElMessage.error(`❌ 策略信号加载失败，显示了 ${emergencySignals.length} 个应急信号`)
+    })
+    .finally(() => {
+      loadingSignals.value = false
+    })
+}
+
+// 生成适配StrategyKLineChart格式的测试信号
+function generateTestSignalsForStrategyChart(strategyName, count = 6) {
+  const signals = []
+  
+  // 使用与SimpleTradingInterface相同的时间生成逻辑
+  const now = Math.floor(Date.now() / 1000)
+  const daySeconds = 24 * 60 * 60
+  const totalDays = 60
+  
+  console.log('📊 生成测试信号，策略:', strategyName, '数量:', count)
+  
+  // 生成分布均匀的信号
+  for (let i = 0; i < count; i++) {
+    // 在60天范围内均匀分布
+    const dayOffset = Math.floor((totalDays * (i + 1)) / (count + 1))
+    const signalTime = now - (totalDays - dayOffset) * daySeconds
+    
+    const signalType = i % 2 === 0 ? 'buy' : 'sell'
+    
+    // 生成合理的价格
+    const basePrice = 4200
+    const priceVariation = (Math.random() - 0.5) * 100
+    const signalPrice = basePrice + priceVariation
+    
+    const signal = {
+      id: `test-signal-${i}`,
+      type: signalType,
+      price: parseFloat(signalPrice.toFixed(2)),
+      index: dayOffset,
+      timestamp: signalTime * 1000, // 毫秒时间戳
+      time: signalTime, // 秒时间戳，用于图表显示
+      reason: `${strategyName} - ${signalType === 'buy' ? '买入' : '卖出'}信号 (第${dayOffset}天)`
+    }
+    
+    signals.push(signal)
+    
+    console.log(`📍 生成信号 ${i + 1}:`, {
+      type: signal.type,
+      price: signal.price,
+      time: new Date(signal.timestamp).toLocaleDateString(),
+      chartTime: signal.time
+    })
+  }
+  
+  console.log('✅ 测试信号生成完成:', signals.length, '个信号')
+  return signals
+}
+// 卸载策略
+function unloadStrategy() {
+  const strategyName = loadedStrategy.value?.name
+  loadedStrategy.value = null
+  strategySignals.value = []
+  strategyAuxiliaryData.value = {}
+  showStrategySignals.value = true
+  
+  // 清空策略状态
+  strategyRealTimeStats.value = {
+    totalReturn: 0,
+    todayReturn: 0,
+    totalTrades: 0,
+    winRate: 0,
+    maxDrawdown: 0,
+    sharpeRatio: 0
+  }
+  latestSignals.value = []
+  
+  // 停止状态更新定时器
+  if (strategyStatusTimer) {
+    clearInterval(strategyStatusTimer)
+    strategyStatusTimer = null
+  }
+  
+  // 触发策略卸载事件
+  strategyStore.emit('strategyUnloaded')
+  
+  ElMessage.info(`策略 "${strategyName}" 已卸载`)
+}
+
+// 刷新策略状态
+async function refreshStrategyStatus() {
+  if (!loadedStrategy.value) return
+  
+  try {
+    // 更新策略统计数据
+    await updateStrategyStats()
+    
+    // 更新最新信号
+    updateLatestSignals()
+    
+    ElMessage.success('策略状态已刷新')
+  } catch (error) {
+    console.error('刷新策略状态失败:', error)
+    ElMessage.error('刷新策略状态失败')
+  }
+}
+
+// 更新策略统计数据
+async function updateStrategyStats() {
+  if (!loadedStrategy.value) return
+  
+  try {
+    // 模拟实时统计数据（实际项目中应该从后端获取）
+    const mockStats = {
+      totalReturn: (Math.random() - 0.5) * 20, // -10% 到 +10%
+      todayReturn: (Math.random() - 0.5) * 4,  // -2% 到 +2%
+      totalTrades: Math.floor(Math.random() * 100) + 10,
+      winRate: Math.floor(Math.random() * 40) + 50, // 50% 到 90%
+      maxDrawdown: Math.random() * 10, // 0% 到 10%
+      sharpeRatio: Math.random() * 2 + 0.5 // 0.5 到 2.5
+    }
+    
+    strategyRealTimeStats.value = mockStats
+  } catch (error) {
+    console.error('更新策略统计失败:', error)
+  }
+}
+
+// 更新最新信号
+function updateLatestSignals() {
+  // 🔥 确保 strategySignals.value 是数组
+  if (!Array.isArray(strategySignals.value) || strategySignals.value.length === 0) {
+    console.warn('⚠️ strategySignals 不是数组或为空:', typeof strategySignals.value)
+    latestSignals.value = []
+    return
+  }
+  
+  // 获取最新的5个信号
+  const recentSignals = strategySignals.value
+    .slice(-5)
+    .reverse()
+    .map((signal, index) => ({
+      id: `signal-${index}`,
+      type: signal.type,
+      price: signal.price,
+      time: signal.time || signal.date,
+      reason: signal.reason
+    }))
+  
+  latestSignals.value = recentSignals
+}
+
+// 切换策略运行状态
+async function toggleStrategyStatus() {
+  if (!loadedStrategy.value) return
+  
+  try {
+    if (loadedStrategy.value.status === 'active') {
+      await strategyStore.stopStrategy(loadedStrategy.value.id)
+      loadedStrategy.value.status = 'paused'
+      ElMessage.success('策略已暂停')
+      
+      // 停止状态更新
+      if (strategyStatusTimer) {
+        clearInterval(strategyStatusTimer)
+        strategyStatusTimer = null
+      }
+    } else {
+      await strategyStore.startStrategy(loadedStrategy.value.id)
+      loadedStrategy.value.status = 'active'
+      ElMessage.success('策略已启动')
+      
+      // 开始状态更新
+      startStrategyStatusUpdate()
+    }
+  } catch (error) {
+    console.error('切换策略状态失败:', error)
+    ElMessage.error('切换策略状态失败')
+  }
+}
+
+// 开始策略状态更新
+function startStrategyStatusUpdate() {
+  if (strategyStatusTimer) {
+    clearInterval(strategyStatusTimer)
+  }
+  
+  // 立即更新一次
+  updateStrategyStats()
+  updateLatestSignals()
+  
+  // 每30秒更新一次状态
+  strategyStatusTimer = setInterval(() => {
+    if (loadedStrategy.value && loadedStrategy.value.status === 'active') {
+      updateStrategyStats()
+      updateLatestSignals()
+    }
+  }, 30000)
+}
+
+// 切换界面模式 - 已移除，现在使用统一界面
+// function toggleInterface() {
+//   useProfessionalInterface.value = !useProfessionalInterface.value
+//   
+//   if (useProfessionalInterface.value) {
+//     ElMessage.success('🏛️ 已切换到专业交易界面')
+//   } else {
+//     ElMessage.info('📊 已返回标准交易界面')
+//   }
+// }
+
+// 统一交易界面事件处理
+function handleContractChange(contract) {
+  console.log('统一界面 - 合约切换:', contract)
+  selectedSymbol.value = contract
+  onSymbolChange(contract)
+}
+
+function handlePeriodChange(period) {
+  console.log('统一界面 - 周期切换:', period)
+  currentPeriod.value = period
+}
+
+function handleSignalLoaded(signals) {
+  console.log('统一界面 - 信号加载:', signals)
+  strategySignals.value = signals
+  ElMessage.success(`统一界面加载了 ${signals.length} 个交易信号`)
+}
+
+function handleOrderPlaced(order) {
+  console.log('统一界面 - 订单提交:', order)
+  ElMessage.success(`订单已提交: ${order.type} ${order.volume}手 @ ${order.price}`)
+  
+  // 🔥 刷新账户信息
+  fetchAccountInfo()
+  
+  // 可以在这里调用实际的下单API
+  // await submitOrder(order)
+}
+
+// 处理导航到回测分析页面
+function handleNavigateToBacktestAnalysis() {
+  console.log('导航到回测分析页面')
+  
+  try {
+    router.push('/backtest')
+    console.log('✅ 成功导航到回测分析页面')
+  } catch (error) {
+    console.error('❌ 导航失败:', error)
+    // 备用方案
+    window.location.href = '#/backtest'
+  }
+}
+
+// 格式化信号时间
+function formatSignalTime(time) {
+  if (!time) return '--:--'
+  
+  try {
+    const date = new Date(time)
+    return date.toLocaleTimeString('zh-CN', { 
+      hour: '2-digit', 
+      minute: '2-digit' 
+    })
+  } catch (error) {
+    return '--:--'
+  }
+}
+
+// 获取收益颜色类
+function getProfitClass(value) {
+  if (value > 0) return 'profit-positive'
+  if (value < 0) return 'profit-negative'
+  return 'profit-neutral'
+}
+
+// 智能策略选择处理
+function handleStrategySelected(strategy) {
+  console.log('🎯 智能策略选择:', strategy?.name)
+  
+  if (strategy) {
+    // 更新加载的策略
+    loadedStrategy.value = strategy
+    
+    // 如果策略有代码，尝试执行获取信号
+    if (strategy.code) {
+      loadStrategySignals(strategy, selectedSymbol.value).catch(console.error)
+    }
+    
+    ElMessage.success(`已选择策略: ${strategy.name}`)
+  } else {
+    // 清除策略
+    loadedStrategy.value = null
+    strategySignals.value = []
+    strategyAuxiliaryData.value = {}
+  }
+}
+
+function handleStrategyApplied(strategy) {
+  console.log('🚀 智能策略应用:', strategy?.name)
+  
+  if (strategy) {
+    // 直接设置加载的策略，不需要重新获取信号
+    loadedStrategy.value = strategy
+    
+    // 初始化策略状态（不调用API）
+    updateStrategyStatsLocal()
+    
+    ElMessage.success(`策略 "${strategy.name}" 已应用到交易界面`)
+  }
+}
+
+// 本地更新策略统计数据（不调用API）
+function updateStrategyStatsLocal() {
+  if (!loadedStrategy.value) return
+  
+  // 模拟实时统计数据
+  const mockStats = {
+    totalReturn: (Math.random() - 0.5) * 20, // -10% 到 +10%
+    todayReturn: (Math.random() - 0.5) * 4,  // -2% 到 +2%
+    totalTrades: Math.floor(Math.random() * 100) + 10,
+    winRate: Math.floor(Math.random() * 40) + 50, // 50% 到 90%
+    maxDrawdown: Math.random() * 10, // 0% 到 10%
+    sharpeRatio: Math.random() * 2 + 0.5 // 0.5 到 2.5
+  }
+  
+  strategyRealTimeStats.value = mockStats
+}
+
+function handleSignalsGenerated(data) {
+  console.log('📊 Trading.vue 接收到策略信号:', data)
+  
+  try {
+    if (data && data.signals) {
+      // 🔥 确保 signals 是数组
+      const signals = Array.isArray(data.signals) ? data.signals : []
+      
+      // 更新策略信号
+      strategySignals.value = signals
+      
+      // 🔥 新增：更新辅助线数据
+      if (data.auxiliaryData && Object.keys(data.auxiliaryData).length > 0) {
+        strategyAuxiliaryData.value = data.auxiliaryData
+        console.log('✅ 辅助线数据已更新:', {
+          auxiliaryLines: Object.keys(data.auxiliaryData).length,
+          lineNames: Object.keys(data.auxiliaryData)
+        })
+      } else {
+        strategyAuxiliaryData.value = {}
+        console.log('⚠️ 没有辅助线数据')
+      }
+      
+      // 确保信号显示开启
+      showStrategySignals.value = true
+      
+      // 更新最新信号列表
+      updateLatestSignalsFromData(signals)
+      
+      console.log('✅ 策略信号已更新:', {
+        strategy: data.strategy.name,
+        signalCount: signals.length,
+        auxiliaryLineCount: Object.keys(strategyAuxiliaryData.value).length,
+        signals: signals.length > 0 ? signals.slice(0, 3) : [] // 显示前3个信号用于调试
+      })
+      
+      // 立即尝试显示信号
+      console.log('🔄 立即尝试显示信号到SimpleTradingInterface')
+      
+      // 强制触发信号显示
+      nextTick(() => {
+        try {
+          // 确保信号数据已经传递到SimpleTradingInterface
+          setTimeout(() => {
+            console.log('🎯 强制触发信号显示检查')
+            
+            // 检查SimpleTradingInterface是否接收到信号
+            const simpleTradingInterface = document.querySelector('.simple-trading-interface')
+            if (simpleTradingInterface) {
+              console.log('✅ 找到SimpleTradingInterface组件')
+              
+              // 触发一个自定义事件来强制显示信号
+              const event = new CustomEvent('forceDisplaySignals', {
+                detail: { signals: data.signals }
+              })
+              simpleTradingInterface.dispatchEvent(event)
+            } else {
+              console.warn('⚠️ 未找到SimpleTradingInterface组件')
+            }
+          }, 200)
+        } catch (displayError) {
+          console.error('❌ 信号显示处理失败:', displayError)
+          // 不显示错误消息给用户，因为主要功能已经完成
+        }
+      })
+      
+      // 显示成功消息
+      if (Object.keys(strategyAuxiliaryData.value).length > 0) {
+        ElMessage.success(`策略 "${data.strategy.name}" 生成了 ${data.signals.length} 个交易信号和 ${Object.keys(strategyAuxiliaryData.value).length} 条辅助线`)
+      } else {
+        ElMessage.success(`策略 "${data.strategy.name}" 生成了 ${data.signals.length} 个交易信号`)
+      }
+    } else {
+      console.warn('⚠️ 接收到的信号数据格式不正确:', data)
+      ElMessage.warning('策略信号数据格式不正确')
+    }
+  } catch (error) {
+    console.error('❌ 处理策略信号失败:', error)
+    ElMessage.error('处理策略信号时发生错误')
+  }
+}
+
+// 从信号数据更新最新信号列表
+function updateLatestSignalsFromData(signals) {
+  // 🔥 确保 signals 是数组
+  if (!Array.isArray(signals) || signals.length === 0) {
+    console.warn('⚠️ signals 不是数组或为空:', typeof signals)
+    latestSignals.value = []
+    return
+  }
+  
+  // 获取最新的5个信号
+  const recentSignals = signals
+    .slice(-5)
+    .reverse()
+    .map((signal, index) => ({
+      id: `signal-${index}`,
+      type: signal.type,
+      price: signal.price,
+      time: signal.time || signal.date || Date.now(),
+      reason: signal.reason
+    }))
+  
+  latestSignals.value = recentSignals
+}
+
+// 切换时间周期
+const changePeriod = (period) => {
+  currentPeriod.value = period
+}
+
+// 🔥 修改: 从数据库加载自选标的(支持降级到localStorage)
+async function loadFavoriteStocks() {
+  try {
+    console.log('📂 从数据库加载自选标的...')
+    
+    // 1. 优先从数据库加载
+    const response = await request.get('/favorites')
+    
+    if (response.success && response.data) {
+      const favorites = response.data.map(f => f.symbol)
+      favoriteStocks.value = new Set(favorites)
+      console.log(`✅ 从数据库加载 ${favorites.length} 个自选标的`)
+      
+      // 2. 同步到localStorage作为备份
+      localStorage.setItem('favoriteStocks', JSON.stringify(favorites))
+      return
+    }
+  } catch (error) {
+    console.error('从数据库加载自选标的失败:', error)
+    
+    // 降级: 从localStorage加载
+    try {
+      const saved = localStorage.getItem('favoriteStocks')
+      if (saved) {
+        const favorites = JSON.parse(saved)
+        favoriteStocks.value = new Set(favorites)
+        console.log(`⚠️ 从localStorage加载 ${favorites.length} 个自选标的`)
+      } else {
+        console.log('⚠️ 没有自选标的数据')
+      }
+    } catch (e) {
+      console.error('从localStorage加载失败:', e)
+    }
+  }
+}
+
+// 🔥 新增: 加载金融工具列表（优化版，支持三级缓存）
+async function loadSymbolList(forceRefresh = false) {
+  try {
+    symbolListLoading.value = true // 🔥 设置加载状态
+    console.log('📋 加载标的列表...')
+    
+    // 🔥 检查内存缓存
+    if (!forceRefresh && symbolList.value.length > 0) {
+      console.log(`✅ 使用内存缓存 (${symbolList.value.length}个标的)`)
+      return
+    }
+    
+    // 🔥 检查localStorage缓存
+    const cached = localStorage.getItem('trading_symbol_list')
+    if (!forceRefresh && cached) {
+      try {
+        const { data, timestamp } = JSON.parse(cached)
+        const age = Date.now() - timestamp
+        const ageMinutes = Math.floor(age / (1000 * 60))
+        
+        // 30分钟内的缓存直接使用
+        if (ageMinutes < 30) {
+          // 🔥 确保 data 是数组
+          symbolList.value = Array.isArray(data) ? data : []
+          console.log(`✅ 使用localStorage缓存 (${symbolList.value.length}个标的, ${ageMinutes}分钟前)`)
+          return
+        } else {
+          console.log(`⚠️ localStorage缓存已过期 (${ageMinutes}分钟前)`)
+        }
+      } catch (e) {
+        console.error('解析缓存失败:', e)
+      }
+    }
+    
+    console.log('🔍 从API加载标的列表...')
+    
+    // 🔥 从API获取标的列表
+    const response = await request.get('/market/symbols', {
+      params: {
+        limit: 0, // 获取所有标的
+        useCache: 'true'
+      }
+    })
+    
+    if (response.success && response.data && response.data.instruments) {
+      // 🔥 使用validateApiArrayField验证响应数据
+      const instruments = validateApiArrayField(response, 'data.instruments', [])
+      
+      // 转换为Trading页面需要的格式
+      symbolList.value = instruments.map(item => ({
+        code: item.code,
+        name: item.name,
+        type: item.type,
+        category: item.category,
+        market: item.code.startsWith('sh') || item.code.startsWith('6') ? 'SSE' : 'SZSE'
+      }))
+      
+      // 🔥 保存到localStorage
+      localStorage.setItem('trading_symbol_list', JSON.stringify({
+        data: symbolList.value,
+        timestamp: Date.now()
+      }))
+      
+      console.log(`✅ 成功加载 ${symbolList.value.length} 个标的`)
+      return
+    }
+    
+    throw new Error('获取标的列表失败')
+    
+  } catch (error) {
+    console.error('❌ 加载标的列表失败:', error)
+    
+    // 🔥 降级: 尝试从localStorage加载过期缓存
+    const cached = localStorage.getItem('trading_symbol_list')
+    if (cached) {
+      try {
+        const { data, timestamp } = JSON.parse(cached)
+        const age = Date.now() - timestamp
+        const ageHours = Math.floor(age / (1000 * 60 * 60))
+        
+        // 🔥 确保 data 是数组
+        symbolList.value = Array.isArray(data) ? data : []
+        console.log(`✅ 使用过期缓存 (${symbolList.value.length}个标的, ${ageHours}小时前)`)
+        ElMessage.warning(`使用缓存数据 (${ageHours}小时前)`)
+        return
+      } catch (e) {
+        console.error('解析缓存失败:', e)
+      }
+    }
+    
+    // 🔥 最终降级: 使用默认标的列表
+    console.log('⚠️ 使用默认标的列表')
+    symbolList.value = [
+      { code: 'sh000001', name: '上证指数', type: 'index', category: '指数', market: 'SSE' },
+      { code: 'sh000300', name: '沪深300', type: 'index', category: '指数', market: 'SSE' },
+      { code: 'sz399001', name: '深证成指', type: 'index', category: '指数', market: 'SZSE' },
+      { code: 'sz399006', name: '创业板指', type: 'index', category: '指数', market: 'SZSE' },
+      { code: 'sz000116', name: '信用100', type: 'index', category: '指数', market: 'SZSE' },
+      { code: 'sh600519', name: '贵州茅台', type: 'stock', category: 'A股', market: 'SSE' },
+      { code: 'sz000858', name: '五粮液', type: 'stock', category: 'A股', market: 'SZSE' },
+      { code: 'sh600036', name: '招商银行', type: 'stock', category: 'A股', market: 'SSE' },
+      { code: 'sz000001', name: '平安银行', type: 'stock', category: 'A股', market: 'SZSE' }
+    ]
+    
+    ElMessage.error('加载标的列表失败,使用默认列表')
+  } finally {
+    symbolListLoading.value = false // 🔥 清除加载状态
+  }
+}
+
+// 生成模拟市场数据（适配StrategyKLineChart格式）
+function generateMockMarketData(symbol) {
+  const basePrice = symbol.includes('300') ? 4200 : 12.45
+  const change = (Math.random() - 0.5) * (basePrice * 0.02)
+  const current = basePrice + change
+  
+  return {
+    symbol: symbol,
+    current: parseFloat(current.toFixed(2)),
+    open: parseFloat((current - (Math.random() - 0.5) * 0.5).toFixed(2)),
+    high: parseFloat((current + Math.random() * 0.5).toFixed(2)),
+    low: parseFloat((current - Math.random() * 0.5).toFixed(2)),
+    volume: Math.floor(Math.random() * 10000000) + 1000000,
+    amount: Math.floor(Math.random() * 1000000000) + 100000000,
+    change: parseFloat(change.toFixed(2)),
+    changePercent: parseFloat((change / basePrice * 100).toFixed(2))
+  }
+}
+
+// 生成K线数据（从后端获取真实数据）
+async function generateKLineData(symbol) {
+  try {
+    console.log(`📊 从后端获取K线数据: ${symbol}`)
+    
+    // 🔥 修复：从后端获取完整历史数据（不传startDate，让后端使用上市日期）
+    const data = await priceDataService.getKlineData(symbol, {
+      period: 'daily'
+      // 不传startDate和endDate，让后端返回完整历史数据
+    })
+    
+    if (!data || !data.kline || data.kline.length === 0) {
+      console.warn('⚠️ 后端返回数据为空，使用本地模拟数据')
+      return generateLocalKLineData(symbol)
+    }
+    
+    console.log(`✅ 获取到${data.kline.length}条K线数据`)
+    console.log(`   数据源: ${data.source}`)
+    console.log(`   日期范围: ${data.kline[0].time} 到 ${data.kline[data.kline.length - 1].time}`)
+    
+    // 转换数据格式以适配图表
+    const klineData = data.kline.map(item => {
+      // 将日期字符串转换为时间戳
+      const date = new Date(item.time)
+      const timestamp = Math.floor(date.getTime() / 1000) // 秒级时间戳
+      
+      return {
+        time: timestamp, // 秒级时间戳，用于图表显示
+        timestamp: timestamp * 1000, // 毫秒时间戳，用于日期显示
+        open: parseFloat(item.open),
+        high: parseFloat(item.high),
+        low: parseFloat(item.low),
+        close: parseFloat(item.close),
+        volume: parseInt(item.volume || 0),
+        amount: parseInt(item.amount || item.volume * item.close || 0)
+      }
+    })
+    
+    return klineData
+  } catch (error) {
+    console.error('❌ 获取K线数据失败:', error)
+    console.warn('⚠️ 使用本地模拟数据')
+    return generateLocalKLineData(symbol)
+  }
+}
+
+// 本地生成K线数据（备用方案）
+function generateLocalKLineData(symbol) {
+  const klineData = []
+  const basePrice = symbol.includes('300') ? 4200 : 12.45
+  let currentPrice = basePrice
+  const now = Math.floor(Date.now() / 1000) // 秒级时间戳
+  
+  // 🔥 修复：生成更多历史数据（365天而不是60天）
+  for (let i = 0; i < 365; i++) {
+    const time = now - (365 - i) * 24 * 60 * 60 // 秒级时间戳
+    
+    const change = (Math.random() - 0.5) * (basePrice * 0.03)
+    const open = currentPrice
+    const close = open + change
+    const high = Math.max(open, close) + Math.random() * (basePrice * 0.015)
+    const low = Math.min(open, close) - Math.random() * (basePrice * 0.015)
+    const volume = Math.floor(Math.random() * 2000000) + 500000
+    const amount = volume * ((high + low) / 2)
+    
+    klineData.push({
+      time: time, // 秒级时间戳，用于图表显示
+      timestamp: time * 1000, // 毫秒时间戳，用于日期显示
+      open: parseFloat(open.toFixed(2)),
+      high: parseFloat(high.toFixed(2)),
+      low: parseFloat(low.toFixed(2)),
+      close: parseFloat(close.toFixed(2)),
+      volume: volume,
+      amount: amount
+    })
+    
+    currentPrice = close
+  }
+  
+  console.log('📊 生成本地模拟K线数据:', klineData.length, '条')
+  return klineData
+}
+
+// 计算技术指标（适配StrategyKLineChart格式）
+function calculateIndicators(klineData) {
+  const indicators = {
+    ma5: [],
+    ma10: [],
+    ma20: [],
+    ma30: []
+  }
+  
+  // 计算移动平均线
+  const periods = [5, 10, 20, 30]
+  periods.forEach(period => {
+    const key = `ma${period}`
+    for (let i = 0; i < klineData.length; i++) {
+      if (i < period - 1) {
+        indicators[key].push('-')
+      } else {
+        let sum = 0
+        for (let j = 0; j < period; j++) {
+          sum += klineData[i - j].close
+        }
+        indicators[key].push(parseFloat((sum / period).toFixed(2)))
+      }
+    }
+  })
+  
+  return indicators
+}
+
+// 加载市场数据（使用真实API）
+async function loadMarketData(symbol) {
+  try {
+    console.log(`🔄 加载 ${symbol} 的K线数据...`)
+    
+    // 调用真实的综合数据API
+    const response = await request.get(`/comprehensive/data/${symbol}`, {
+      params: {
+        period: 'daily',
+        includeIndicators: true
+      }
+    })
+    
+    // 后端返回格式: { success: true, data: { kline: [...], source: '...' } }
+    const apiData = response.data || response
+    
+    if (apiData && apiData.kline && apiData.kline.length > 0) {
+      // 转换API数据格式为图表需要的格式
+      const klineData = apiData.kline.map(item => ({
+        time: new Date(item.time).getTime() / 1000, // 转换为秒级时间戳
+        timestamp: new Date(item.time).getTime(), // 毫秒时间戳
+        open: parseFloat(item.open),
+        high: parseFloat(item.high),
+        low: parseFloat(item.low),
+        close: parseFloat(item.close),
+        volume: parseInt(item.volume || 0),
+        amount: parseFloat(item.amount || 0)
+      }))
+      
+      // 使用API返回的指标或重新计算
+      const indicators = apiData.indicators || calculateIndicators(klineData)
+      
+      // 更新图表数据
+      chartData.value = {
+        kline: klineData,
+        indicators: indicators
+      }
+      
+      // 更新数据源标记
+      const isRealData = apiData.source !== '增强模拟数据' && apiData.source !== '模拟数据' && !apiData.isMockData
+      const isHistorical = apiData.isHistorical || false
+      const historicalDate = apiData.historicalDate || null
+      const daysOld = apiData.daysOld || 0
+      
+      // 🔥 根据数据类型设置数据源标记
+      if (isHistorical) {
+        currentStock.value.dataSource = `历史数据(${daysOld}天前)`
+        currentStock.value.isHistorical = true
+        currentStock.value.historicalDate = historicalDate
+      } else if (isRealData) {
+        currentStock.value.dataSource = '真实数据'
+        currentStock.value.isHistorical = false
+      } else {
+        currentStock.value.dataSource = '增强模拟数据'
+        currentStock.value.isHistorical = false
+      }
+      
+      console.log(`✅ ${symbol} K线数据加载成功，共 ${klineData.length} 根K线`)
+      console.log(`📊 数据来源: ${apiData.source || '未知'}`)
+      console.log(`📊 是否真实数据: ${isRealData}`)
+      
+    } else {
+      // 如果API失败，降级到增强模拟数据
+      console.warn('⚠️ API返回数据格式错误，使用增强模拟数据')
+      console.log('API返回数据:', apiData)
+      const klineData = await generateKLineData(symbol) // 🔥 修复：添加await
+      const indicators = calculateIndicators(klineData)
+      chartData.value = {
+        kline: klineData,
+        indicators: indicators
+      }
+      currentStock.value.dataSource = '增强模拟数据'
+    }
+    
+  } catch (error) {
+    console.error('❌ 加载市场数据失败，使用增强模拟数据:', error)
+    // 降级到增强模拟数据
+    const klineData = await generateKLineData(symbol) // 🔥 修复：添加await
+    const indicators = calculateIndicators(klineData)
+    chartData.value = {
+      kline: klineData,
+      indicators: indicators
+    }
+    currentStock.value.dataSource = '增强模拟数据'
+  }
+}
+
+// 🔥 修复：不再单独加载实时行情，完全依赖SimpleTradingInterface的价格更新
+// 这样可以确保左上角价格、K线图价格、测试页面价格完全一致
+async function loadRealTimeQuote(symbol) {
+  console.log(`📊 loadRealTimeQuote: 等待SimpleTradingInterface发送价格更新...`)
+  // 不做任何操作，价格由SimpleTradingInterface通过handlePriceUpdate事件更新
+  // 这样可以确保所有地方显示的价格都来自同一个数据源
+}
+
+// 刷新成交明细 - 移除，由UnifiedTradingInterface处理
+// const refreshTrades = () => {
+//   // 模拟添加新的成交记录
+//   const newTrade = {
+//     id: Date.now(),
+//     time: new Date().toLocaleTimeString(),
+//     price: currentStock.value.price + (Math.random() - 0.5) * 0.1,
+//     volume: Math.floor(Math.random() * 500) + 100,
+//     direction: Math.random() > 0.5 ? 'up' : 'down'
+//   }
+//   
+//   recentTrades.value.unshift(newTrade)
+//   if (recentTrades.value.length > 20) {
+//     recentTrades.value.pop()
+//   }
+//   
+//   ElMessage.success('成交明细已刷新')
+// }
+
+// 处理订单提交 - 移除，由UnifiedTradingInterface处理
+// const handleOrderSubmitted = () => {
+//   ElMessage.success('订单提交成功')
+//   // 可以在这里刷新相关数据
+//   refreshDepth()
+//   refreshTrades()
+// }
+
+// 处理价格更新
+const handlePriceUpdate = (priceData) => {
+  console.log('📊 收到SimpleTradingInterface价格更新:', priceData)
+  
+  // 更新当前股票价格信息
+  currentStock.value.price = priceData.price
+  currentStock.value.open = priceData.open
+  currentStock.value.high = priceData.high
+  currentStock.value.low = priceData.low
+  
+  // 使用SimpleTradingInterface计算的涨跌幅
+  if (priceData.change !== undefined && priceData.changePercent !== undefined) {
+    currentStock.value.change = parseFloat(priceData.change.toFixed(2))
+    currentStock.value.changePercent = parseFloat(priceData.changePercent.toFixed(2))
+  }
+  
+  console.log('✅ 顶部价格已更新:', currentStock.value.price, currentStock.value.change, currentStock.value.changePercent + '%')
+}
+
+// 处理数据加载完成
+const handleDataLoaded = (loadInfo) => {
+  console.log('K线数据加载完成:', loadInfo)
+  lastUpdateTime.value = new Date().toLocaleTimeString()
+}
+
+// 定时更新数据
+let updateTimer = null
+
+const updateData = () => {
+  lastUpdateTime.value = new Date().toLocaleTimeString()
+  // 不再模拟价格波动，价格由SimpleTradingInterface提供
+}
+
+onMounted(async () => {
+  console.log('Professional Trading 页面加载...')
+  
+  // 🔥 步骤0: 加载账户信息
+  console.log('💰 步骤0: 加载账户信息...')
+  await fetchAccountInfo()
+  console.log(`✅ 账户信息加载完成: 可用资金 ¥${accountInfo.value.availableFunds}`)
+  
+  // 🔥 重要:先加载股票列表,再加载自选标的
+  console.log('📋 步骤1: 加载股票列表...')
+  await loadSymbolList()
+  console.log(`✅ 股票列表加载完成: ${symbolList.value.length} 个标的`)
+  
+  // 🔥 新增：加载完symbolList后，立即更新当前股票名称
+  const currentSymbolInfo = symbolList.value.find(s => s.code === selectedSymbol.value)
+  if (currentSymbolInfo) {
+    currentStock.value.name = currentSymbolInfo.name
+    console.log('✅ 初始化当前股票名称:', currentSymbolInfo.name)
+  } else {
+    currentStock.value.name = getInstrumentNameFallback(selectedSymbol.value)
+    console.log('⚠️ 使用备用名称:', currentStock.value.name)
+  }
+  
+  // 加载自选标的列表
+  console.log('📂 步骤2: 加载自选标的...')
+  await loadFavoriteStocks()
+  console.log(`✅ 自选标的加载完成: ${favoriteStocks.value.size} 个`)
+  
+  // 🔥 强制触发favoriteList计算
+  console.log('🔄 步骤3: 触发favoriteList计算...')
+  const favList = favoriteList.value
+  console.log(`📊 favoriteList结果: ${favList.length} 个自选标的`)
+  
+  if (favList.length > 0) {
+    console.log('✅ 自选标的列表:')
+    favList.forEach(item => {
+      console.log(`  - ${item.code} ${item.name}`)
+    })
+  } else {
+    console.warn('⚠️ favoriteList为空!')
+    console.log('调试信息:')
+    console.log('  - symbolList.length:', symbolList.value.length)
+    console.log('  - favoriteStocks.size:', favoriteStocks.value.size)
+    console.log('  - favoriteStocks内容:', Array.from(favoriteStocks.value))
+    console.log('  - symbolList前3个:', symbolList.value.slice(0, 3).map(s => s.code))
+  }
+  
+  // 检查URL参数中是否有symbol
+  const urlParams = new URLSearchParams(window.location.search)
+  const symbolFromUrl = urlParams.get('symbol')
+  console.log('🔍 URL参数检查:')
+  console.log('   完整URL:', window.location.href)
+  console.log('   search部分:', window.location.search)
+  console.log('   解析的symbol:', symbolFromUrl)
+  
+  if (symbolFromUrl) {
+    console.log('从URL参数加载股票:', symbolFromUrl)
+    selectedSymbol.value = symbolFromUrl
+    // 🔥 更新股票名称
+    const urlSymbolInfo = symbolList.value.find(s => s.code === symbolFromUrl)
+    if (urlSymbolInfo) {
+      currentStock.value.name = urlSymbolInfo.name
+      console.log('✅ URL参数股票名称:', urlSymbolInfo.name)
+    } else {
+      currentStock.value.name = getInstrumentNameFallback(symbolFromUrl)
+      console.log('⚠️ URL参数使用备用名称:', currentStock.value.name)
+    }
+  } else {
+    console.log('⚠️ 没有URL参数,使用默认值:', selectedSymbol.value)
+  }
+  
+  // 🔥 不再单独加载市场数据
+  // SimpleTradingInterface会自动加载K线数据，并通过handlePriceUpdate事件更新价格
+  // 这样可以确保所有地方显示的价格都来自同一个数据源
+  console.log('📊 等待SimpleTradingInterface加载数据并更新价格...')
+
+  // 初始化更新时间
+  updateData()
+
+  // 定时更新时间戳（不再更新价格）
+  updateTimer = setInterval(() => {
+    updateData()
+  }, 3000) // 每3秒更新一次时间
+  
+  // 监听策略选择事件
+  strategyStore.on('strategySelected', (strategy) => {
+    if (strategy) {
+      loadStrategyToTrading(strategy)
+    }
+  })
+  
+  // 监听策略更新事件
+  strategyStore.on('strategyUpdated', (strategy) => {
+    if (loadedStrategy.value && loadedStrategy.value.id === strategy.id) {
+      loadedStrategy.value = strategy
+      // 重新加载信号
+      loadStrategySignals(strategy, selectedSymbol.value).catch(console.error)
+    }
+  })
+  
+  // 监听策略删除事件
+  strategyStore.on('strategyDeleted', (strategy) => {
+    if (loadedStrategy.value && loadedStrategy.value.id === strategy.id) {
+      unloadStrategy()
+    }
+  })
+})
+
+onUnmounted(() => {
+  if (updateTimer) {
+    clearInterval(updateTimer)
+  }
+  
+  if (strategyStatusTimer) {
+    clearInterval(strategyStatusTimer)
+  }
+})
+</script>
+
+<style scoped>
+.professional-trading {
+  height: 100vh;
+  background: #0a0a0a;
+  color: #ffffff;
+  font-family: 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  position: relative;
+  z-index: 1;
+}
+
+/* 顶部股票信息栏 */
+.stock-info-bar {
+  height: 60px;
+  background: linear-gradient(to bottom, #1a1a1a, #0a0a0a);
+  border-bottom: 1px solid #333;
+  display: flex;
+  align-items: center;
+  padding: 0 15px;
+  gap: 20px;
+}
+
+.stock-selector {
+  min-width: 200px;
+}
+
+.symbol-select {
+  width: 100%;
+}
+
+:deep(.symbol-select .el-select__wrapper) {
+  background: #1a1a1a;
+  border-color: rgba(42, 46, 57, 0.8);
+  color: #d1d4dc;
+}
+
+:deep(.symbol-select .el-select__placeholder) {
+  color: #787b86;
+}
+
+:deep(.symbol-select .el-input__inner) {
+  color: #d1d4dc;
+}
+
+.option-code {
+  font-family: 'Consolas', 'Monaco', monospace;
+  font-weight: 600;
+  color: #2962FF;
+  margin-right: 8px;
+}
+
+.option-name {
+  color: #d1d4dc;
+}
+
+.current-stock {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex: 1;
+}
+
+.current-stock .data-source-badge {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+}
+
+.current-stock .data-source-badge.real-data {
+  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+  box-shadow: 0 2px 8px rgba(56, 239, 125, 0.3);
+}
+
+.current-stock .symbol {
+  font-size: 18px;
+  font-weight: bold;
+  color: white;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.current-stock .name {
+  font-size: 14px;
+  color: #ccc;
+}
+
+.current-stock .price {
+  font-size: 24px;
+  font-weight: bold;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.current-stock .change {
+  font-size: 16px;
+  font-weight: 600;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.stock-details {
+  display: flex;
+  gap: 20px;
+}
+
+.detail-item {
+  color: #888;
+  font-size: 12px;
+}
+
+.detail-item .value {
+  color: #ccc;
+  font-weight: 600;
+  margin-left: 4px;
+}
+
+/* 主要内容区域 */
+.main-content {
+  height: calc(100vh - 60px - 24px); /* 减去顶部信息栏和底部状态栏 */
+  display: flex;
+  overflow: visible; /* 🔥 改为 visible 让左侧按钮可见 */
+}
+
+/* 左侧智能策略面板 */
+.left-panel {
+  width: 320px;
+  flex-shrink: 0; /* 🔥 防止被压缩 */
+  background: #111;
+  border-right: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.3s ease;
+  overflow: visible; /* 🔥 改为 visible 让按钮可以显示在外侧 */
+  position: relative;
+  min-width: 0;
+}
+
+.left-panel.is-collapsed {
+  width: 0; /* 🔥 折叠后完全消失 */
+  border-right: none; /* 🔥 移除边框 */
+  overflow: hidden; /* 🔥 折叠时隐藏内容 */
+}
+
+/* 🔥 折叠时隐藏面板内容（除了按钮） */
+.left-panel.is-collapsed > *:not(.left-panel-toggle-btn) {
+  display: none;
+}
+
+/* 左侧面板收缩按钮 */
+.left-panel-toggle-btn {
+  position: absolute;
+  right: -25px; /* 🔥 按钮放在面板外侧 */
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 60px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 100; /* 🔥 提高 z-index 确保按钮在最上层 */
+  transition: all 0.3s ease;
+}
+
+/* 🔥 折叠时按钮固定在左侧边缘 */
+.left-panel.is-collapsed .left-panel-toggle-btn {
+  position: fixed;
+  left: 0;
+  right: auto;
+  border-left: 1px solid #333;
+  border-right: none;
+  border-radius: 0 4px 4px 0;
+  z-index: 100; /* 🔥 确保折叠时也在最上层 */
+}
+
+.left-panel-toggle-btn:hover {
+  background: #2a2a2a;
+  width: 28px;
+}
+
+.left-panel-toggle-btn .el-icon {
+  color: #888;
+  font-size: 16px;
+  transition: color 0.3s;
+}
+
+.left-panel-toggle-btn:hover .el-icon {
+  color: #409eff;
+}
+
+/* 中间图表区域 */
+.center-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #0a0a0a;
+  transition: all 0.3s ease;
+}
+
+.center-panel.full-width {
+  margin-left: 0;
+}
+.strategy-control-bar {
+  height: 40px;
+  background: linear-gradient(to bottom, #2a2a2a, #1a1a1a);
+  border-bottom: 1px solid #333;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 15px;
+}
+
+.strategy-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strategy-name {
+  font-weight: bold;
+  color: #00aaff;
+  font-size: 14px;
+}
+
+.strategy-symbol {
+  font-family: 'Consolas', 'Monaco', monospace;
+  color: #ccc;
+  font-size: 12px;
+}
+
+.strategy-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* 统一交易界面容器 */
+.unified-interface-container {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0d1421;
+}
+
+/* 底部状态栏 */
+.bottom-status {
+  height: 24px;
+  background: linear-gradient(to bottom, #2a2a2a, #1a1a1a);
+  border-top: 1px solid #333;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.status-left, .status-right {
+  display: flex;
+  gap: 15px;
+}
+
+.status-item {
+  color: #888;
+}
+
+/* 价格颜色 */
+.price-up {
+  color: #ff4444 !important;
+}
+
+.price-down {
+  color: #00aa00 !important;
+}
+
+.price-flat {
+  color: #ffffff !important;
+}
+
+/* 滚动条样式 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #777;
+}
+
+/* Element Plus 样式覆盖 */
+:deep(.el-button) {
+  background: #333;
+  border-color: #555;
+  color: #ccc;
+}
+
+:deep(.el-button:hover) {
+  background: #555;
+  border-color: #777;
+  color: #00aaff;
+}
+
+:deep(.el-button--primary) {
+  background: #00aaff;
+  border-color: #00aaff;
+  color: white;
+}
+
+:deep(.el-button--primary:hover) {
+  background: #0099ee;
+  border-color: #0099ee;
+}
+
+/* 响应式设计 */
+@media (max-width: 1400px) {
+  .left-panel {
+    width: 240px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .left-panel {
+    width: 200px;
+  }
+  
+  .stock-details {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+
+/* 移动端适配 - 专业股票APP风格 */
+@media (max-width: 768px) {
+  .professional-trading {
+    height: 100vh;
+    overflow: visible; /* 🔥 改为 visible，允许固定定位的持仓面板显示 */
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 顶部股票信息栏 - 紧凑布局 */
+  .stock-info-bar {
+    height: auto;
+    min-height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 15px 8px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* 股票选择器 - 隐藏或最小化 */
+  .stock-selector {
+    display: none; /* 移动端隐藏选择器，通过其他方式切换股票 */
+  }
+
+  /* 当前股票信息 - 紧凑横向布局 */
+  .current-stock {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0;
+    flex-wrap: wrap;
+  }
+
+  .current-stock .symbol {
+    font-size: 18px;
+    font-weight: bold;
+  }
+
+  .current-stock .name {
+    font-size: 13px;
+    color: #999;
+  }
+
+  .current-stock .price {
+    font-size: 28px;
+    font-weight: bold;
+    flex: 1 0 100%;
+    margin: 4px 0;
+  }
+
+  .current-stock .change {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* 详细信息 - 网格布局 */
+  .stock-details {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px 12px;
+    width: 100%;
+    padding: 8px 0 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .detail-item {
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .detail-item .value {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* 主要内容区域 - 占据剩余空间 */
+  .main-content {
+    flex: 1;
+    height: 0; /* 配合flex使用 */
+    flex-direction: column;
+    overflow: visible; /* 🔥 改为 visible，允许固定定位的持仓面板显示 */
+  }
+
+  /* 左侧面板 - 完全隐藏 */
+  .left-panel {
+    display: none !important;
+  }
+
+  /* 右侧面板 - 完全隐藏 */
+  .right-panel {
+    display: none !important;
+  }
+
+  /* 左侧面板按钮 - 改为浮动按钮 */
+  .left-panel-toggle-btn {
+    position: fixed;
+    left: 10px;
+    bottom: 80px;
+    right: auto;
+    top: auto;
+    transform: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(0, 170, 255, 0.9);
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .left-panel-toggle-btn:hover {
+    width: 48px;
+    background: rgba(0, 170, 255, 1);
+  }
+
+  .left-panel-toggle-btn .el-icon {
+    color: white;
+    font-size: 20px;
+  }
+
+  /* 中间图表区域 - 占据所有可用空间 */
+  .center-panel {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* 策略控制栏 - 紧凑布局 */
+  .strategy-control-bar {
+    height: auto;
+    min-height: auto;
+    padding: 8px 12px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .strategy-info {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .strategy-name {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .strategy-symbol {
+    font-size: 11px;
+  }
+
+  .strategy-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .strategy-actions .el-button {
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  /* 统一交易界面容器 - 占据剩余空间 */
+  .unified-interface-container {
+    flex: 1;
+    height: 0; /* 配合flex使用 */
+    overflow: hidden;
+  }
+
+  /* 底部状态栏 - 隐藏或最小化 */
+  .bottom-status {
+    display: none; /* 移动端隐藏状态栏，节省空间 */
+  }
+
+  /* 按钮触摸优化 */
+  :deep(.el-button) {
+    min-height: 40px;
+    padding: 10px 16px;
+    font-size: 14px;
+  }
+
+  /* 选择器触摸优化 */
+  :deep(.el-select) {
+    min-height: 40px;
+  }
+
+  :deep(.el-select .el-input__wrapper) {
+    min-height: 40px;
+  }
+
+  /* 滚动条在移动端隐藏 */
+  ::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+}
+
+/* 横屏模式优化 */
+@media (max-width: 768px) and (orientation: landscape) {
+  .professional-trading {
+    height: 100vh;
+  }
+
+  .stock-info-bar {
+    min-height: 80px;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .stock-selector {
+    width: 200px;
+  }
+
+  .current-stock {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex: 1;
+  }
+
+  .left-panel:not(.is-collapsed) {
+    max-height: 300px;
+  }
+
+  .center-panel {
+    min-height: calc(100vh - 200px);
+  }
+
+  .bottom-status {
+    flex-direction: row;
+    min-height: 30px;
+  }
+
+  .status-left,
+  .status-right {
+    flex-direction: row;
+    width: auto;
+  }
+}
+
+/* 移动端适配 - 专业股票APP风格 */
+@media (max-width: 768px) {
+  .professional-trading.mobile-mode {
+    height: 100vh;
+    overflow: visible; /* 🔥 改为 visible，允许固定定位的持仓面板显示 */
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  /* 顶部股票信息栏 - 紧凑布局 */
+  .stock-info-bar.mobile {
+    height: auto;
+    max-height: 80px;
+    padding: 8px 12px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 4px 12px;
+    border-bottom: 1px solid #2a2a2a;
+    flex-shrink: 0;
+  }
+
+  /* 股票选择器 - 移动端隐藏 */
+  .stock-selector {
+    display: none;
+  }
+
+  /* 当前股票信息 - 紧凑横向布局 */
+  .current-stock.mobile {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+  }
+
+  .current-stock.mobile .symbol {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+  }
+
+  .current-stock.mobile .name {
+    display: none; /* 移动端隐藏名称，节省空间 */
+  }
+
+  .current-stock.mobile .price {
+    font-size: 22px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .current-stock.mobile .change {
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* 股票详细信息 - 移动端使用Grid紧凑显示 */
+  .stock-details {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px 8px;
+    grid-column: 1 / 3;
+    grid-row: 2 / 3;
+    font-size: 11px;
+  }
+
+  .stock-details .detail-item {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: #999;
+    white-space: nowrap;
+  }
+
+  .stock-details .detail-item .value {
+    color: #fff;
+    font-weight: 500;
+  }
+
+  /* 主内容区域 */
+  .main-content {
+    flex-direction: column;
+    height: calc(100vh - 60px);
+    flex: 1;
+    overflow: visible; /* 🔥 改为 visible，允许固定定位的持仓面板显示 */
+  }
+
+  /* 左侧面板 - 移动端隐藏 */
+  .left-panel {
+    display: none;
+  }
+
+  /* 中间K线图区域 - 全宽 */
+  .center-panel.full-width {
+    width: 100%;
+    margin: 0;
+    flex: 1;
+    overflow: visible; /* 🔥 改为 visible，允许固定定位的持仓面板显示 */
+  }
+
+  /* 底部状态栏 - 移动端隐藏 */
+  .bottom-status {
+    display: none;
+  }
+
+  /* 移动端交易面板样式 */
+  .mobile-trading-panel {
+    padding: 16px;
+    background: #1a1a1a;
+  }
+
+  .mobile-trading-panel h3 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0 0 16px 0;
+    color: #fff;
+  }
+}
+
+/* 横屏模式 */
+@media (max-width: 768px) and (orientation: landscape) {
+  .stock-info-bar.mobile {
+    height: 50px;
+    padding: 6px 12px;
+  }
+
+  .main-content {
+    height: calc(100vh - 50px);
+  }
+}
+
+/* 小屏幕手机优化 */
+@media (max-width: 480px) {
+  .stock-info-bar {
+    padding: 8px;
+  }
+
+  .current-stock .symbol {
+    font-size: 14px;
+  }
+
+  .current-stock .price {
+    font-size: 18px;
+  }
+
+  .detail-item {
+    flex: 1 1 100%;
+    font-size: 10px;
+  }
+
+  .strategy-name {
+    font-size: 13px;
+  }
+
+  :deep(.el-button) {
+    padding: 10px 16px;
+    font-size: 13px;
+  }
+}
+</style>
+
+
+/* 移动端标的选择器样式 */
+.mobile-symbol-selector-wrapper {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  align-self: start;
+}
+
+/* 移动端浮动交易按钮 */
+.floating-trade-btn {
+  position: fixed;
+  right: 16px;
+  bottom: 80px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  box-shadow: 0 4px 16px rgba(102, 126, 234, 0.4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  z-index: 999;
+  transition: all 0.3s ease;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.floating-trade-btn:active {
+  transform: scale(0.95);
+}
+
+.floating-trade-btn:hover {
+  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+  transform: translateY(-2px);
+}
+
+.floating-trade-btn .el-icon {
+  color: white;
+}
+
+.floating-trade-btn span {
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}

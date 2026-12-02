@@ -1,0 +1,32 @@
+# 机器学习训练环境依赖
+# 适用于CPU训练，无需GPU
+
+# 核心机器学习库
+scikit-learn>=1.3.0
+xgboost>=2.0.0
+lightgbm>=4.0.0
+
+# 数据处理
+pandas>=2.0.0
+numpy>=1.24.0
+
+# 特征工程
+ta>=0.11.0  # 技术指标库
+feature-engine>=1.6.0
+
+# 模型持久化
+joblib>=1.3.0
+pickle5>=0.0.12
+
+# 数据可视化（可选）
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# 进度显示
+tqdm>=4.65.0
+
+# 配置管理
+pyyaml>=6.0
+
+# 日志
+loguru>=0.7.0

@@ -1,0 +1,30 @@
+{
+  "name": "quant-trading-frontend",
+  "version": "1.0.0",
+  "description": "基于Vue和Agent的量化交易系统 - Vue前端",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 8080 --open",
+    "dev-no-browser": "vite --host 0.0.0.0 --port 8080",
+    "dev-auto-port": "vite --host 0.0.0.0 --open",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix --ignore-path .gitignore"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "axios": "^1.6.5",
+    "element-plus": "^2.5.4",
+    "lightweight-charts": "^4.1.3",
+    "pinia": "^2.1.7",
+    "qrcode": "^1.5.3",
+    "vue": "^3.4.15",
+    "vue-router": "^4.2.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.3",
+    "sass": "^1.69.7",
+    "terser": "^5.46.0",
+    "vite": "^5.0.11"
+  }
+}
