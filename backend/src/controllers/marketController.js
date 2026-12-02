@@ -213,51 +213,63 @@ class MarketController {
    */
   async loadInstrumentsFromDatabase(type, limit) {
     try {
-      const where = type ? { type, status: 'active' } : { status: 'active' };
-      
-      // 🔥 如果不指定类型，按类型优先级排序（股票>指数>ETF>可转债>期货）
-      // 🔥 重要指数（沪深300等）置顶
-      let orderClause;
-      if (!type) {
-        // 使用 CASE WHEN 实现优先级排序
-        orderClause = [
-          [
-            Instrument.sequelize.literal(`
-              CASE 
-                WHEN symbol = '000300' THEN 0
-                WHEN symbol = '399300' THEN 0
-                WHEN symbol = 'sh000300' THEN 0
-                WHEN symbol = '000001' THEN 0
-                WHEN symbol = 'sh000001' THEN 0
-                WHEN symbol = '399001' THEN 0
-                WHEN symbol = 'sz399001' THEN 0
-                WHEN symbol = '399006' THEN 0
-                WHEN symbol = 'sz399006' THEN 0
-                WHEN type = 'stock' THEN 1
-                WHEN type = 'index' THEN 2
-                WHEN type = 'etf' THEN 3
-                WHEN type = 'bond' THEN 4
-                WHEN type = 'futures' THEN 5
-                ELSE 6
-              END
-            `),
-            'ASC'
-          ],
-          ['symbol', 'ASC']
-        ];
-      } else {
-        orderClause = [['symbol', 'ASC']];
+      const orderBySymbol = [['symbol', 'ASC']];
+
+      // 指定类型时直接查
+      if (type) {
+        const where = { type, status: 'active' };
+        const instruments = await Instrument.findAll({
+          where,
+          limit: limit > 0 ? limit : 10000,
+          order: orderBySymbol,
+          raw: true
+        });
+        return instruments
+          .filter(item => item.name && item.name.trim() !== '')
+          .map(item => ({
+            code: item.symbol,
+            symbol: item.symbol,
+            name: item.name,
+            type: item.type,
+            market: item.market,
+            category: item.category
+          }));
       }
-      
-      const instruments = await Instrument.findAll({
-        where,
-        limit: limit > 0 ? limit : 1000,
-        order: orderClause,
-        raw: true
-      });
-      
-      // 转换为API格式，🔥 过滤掉名称缺失的标的
-      return instruments
+
+      // 不指定类型时：按类型分批查，重要标的优先，再合并
+      const PRIORITY_SYMBOLS = [
+        'sh000300','sh000001','sz399001','sz399006',
+        '000300','000001','399001','399006','399300'
+      ];
+
+      // 各类型限制数量（控制总量避免前端卡顿）
+      const TYPE_LIMITS = {
+        index:   200,   // 指数不多，全量
+        stock:   500,   // 股票只取前500（按symbol排序，常用的靠前）
+        etf:     200,
+        bond:    100,
+        futures: 200,   // 期货只取前200（主力合约靠前）
+      };
+
+      const allResults = [];
+
+      for (const [t, tLimit] of Object.entries(TYPE_LIMITS)) {
+        const rows = await Instrument.findAll({
+          where: { type: t, status: 'active' },
+          limit: tLimit,
+          order: orderBySymbol,
+          raw: true
+        });
+        allResults.push(...rows);
+      }
+
+      // 重要指数置顶
+      const prioritySet = new Set(PRIORITY_SYMBOLS);
+      const priority = allResults.filter(i => prioritySet.has(i.symbol));
+      const rest = allResults.filter(i => !prioritySet.has(i.symbol));
+      const merged = [...priority, ...rest];
+
+      return merged
         .filter(item => item.name && item.name.trim() !== '')
         .map(item => ({
           code: item.symbol,
@@ -267,7 +279,7 @@ class MarketController {
           market: item.market,
           category: item.category
         }));
-      
+
     } catch (error) {
       console.error('❌ 从数据库加载标的失败:', error.message);
       return [];

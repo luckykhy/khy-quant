@@ -1,7 +1,7 @@
 ﻿// 创建默认管理员账号
 // 在数据库初始化后自动运行
 
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 const { Pool } = require('pg');
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 

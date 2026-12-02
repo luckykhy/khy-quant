@@ -93,8 +93,20 @@ async function del(key) {
 async function clearByPrefix(prefix) {
   try {
     if (useRedis && redisClient) {
-      const keys = await redisClient.keys(`${prefix}*`);
-      if (keys.length > 0) await redisClient.del(keys);
+      // 使用 SCAN + 批量删除替代 KEYS，避免大键空间下阻塞 Redis
+      const pattern = `${prefix}*`;
+      let cursor = '0';
+      do {
+        const scanResult = await redisClient.scan(cursor, {
+          MATCH: pattern,
+          COUNT: 200
+        });
+        cursor = scanResult.cursor;
+        const keys = scanResult.keys || [];
+        if (keys.length > 0) {
+          await redisClient.del(keys);
+        }
+      } while (cursor !== '0');
       return;
     }
     for (const key of memoryCache.keys()) {

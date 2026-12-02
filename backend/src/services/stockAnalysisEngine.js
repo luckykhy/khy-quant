@@ -231,13 +231,46 @@ class StockAnalysisEngine {
 
   // 主对话接口(智能学习版)
   async chat(stockCode, analysisContext, question) {
+    analysisContext = analysisContext || {};
+    question = typeof question === 'string' ? question : '';
     try {
+      const context = analysisContext || {};
       const q = question.toLowerCase();
+
+      const bareCode = question.trim().match(/^(sh|sz)?\d{6}$/i);
+      if (bareCode) {
+        const detectedCode = bareCode[0].toLowerCase();
+        let realtimeData = null;
+
+        if (this.isOnline) {
+          try {
+            realtimeData = await Promise.race([
+              this.fetchRealtimeData(detectedCode),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))
+            ]);
+          } catch {
+            realtimeData = null;
+          }
+        }
+
+        if (!realtimeData && context.stockData) {
+          realtimeData = context.stockData;
+        }
+
+        const answer = this.generateStockCodeAnalysis(detectedCode, context, realtimeData);
+        this.recordConversation(question, answer, context);
+        return {
+          answer,
+          confidence: realtimeData ? 0.9 : 0.75,
+          source: realtimeData ? 'stock-code-online' : 'stock-code-offline',
+          timestamp: Date.now()
+        };
+      }
       
       // 快速响应问候语(不等待任何数据)
       if (q.includes('你好') || q.includes('您好') || q.includes('hello') || q.includes('hi')) {
         const answer = this.getRandomGreeting();
-        this.recordConversation(question, answer, analysisContext);
+        this.recordConversation(question, answer, context);
         return {
           answer,
           confidence: 1.0,
@@ -249,7 +282,7 @@ class StockAnalysisEngine {
       // 快速响应自我介绍
       if (q.includes('你是谁') || q.includes('你叫什么') || q.includes('介绍')) {
         const answer = this.getRandomIntroduction();
-        this.recordConversation(question, answer, analysisContext);
+        this.recordConversation(question, answer, context);
         return {
           answer,
           confidence: 1.0,
@@ -278,14 +311,14 @@ class StockAnalysisEngine {
       }
       
       // 如果没有实时数据,尝试从分析结果中获取
-      if (!realtimeData && analysisContext.stockData) {
-        realtimeData = analysisContext.stockData;
+      if (!realtimeData && context.stockData) {
+        realtimeData = context.stockData;
       }
       
       // 生成智能回答(结合智能体分析结果、真实股票数据和上下文)
       const answer = this.generateIntelligentAnswer(
         stockCode,
-        analysisContext,
+        context,
         question,
         questionType,
         realtimeData,
@@ -293,7 +326,7 @@ class StockAnalysisEngine {
       );
       
       // 记录对话
-      this.recordConversation(question, answer, analysisContext);
+      this.recordConversation(question, answer, context);
       
       return {
         answer,
@@ -403,6 +436,67 @@ class StockAnalysisEngine {
     } else {
       return 's_sz' + cleanCode;
     }
+  }
+
+  generateStockCodeAnalysis(stockCode, analysisContext = {}, realtimeData = null) {
+    const snapshot = realtimeData || analysisContext.stockData || {};
+    const price = Number(snapshot.price || snapshot.latestPrice || snapshot.latest_price || snapshot.close || 0);
+    const open = Number(snapshot.open || snapshot.open_price || price || 0);
+    const high = Number(snapshot.high || snapshot.high_price || price || 0);
+    const low = Number(snapshot.low || snapshot.low_price || price || 0);
+    const rawChange = Number(snapshot.change || snapshot.price_change || (price - Number(snapshot.close || open || 0)) || 0);
+    const changePercentRaw = Number(snapshot.changePercent || snapshot.change_percent || snapshot.pct_change || 0);
+    const changePercent = Number.isFinite(changePercentRaw)
+      ? changePercentRaw
+      : (open > 0 ? ((price - open) / open) * 100 : 0);
+
+    const ma5 = Number(snapshot.ma5 || analysisContext.ma5 || 0);
+    const ma20 = Number(snapshot.ma20 || analysisContext.ma20 || 0);
+    const rsi = Number(snapshot.rsi || analysisContext.rsi || 50);
+    const macd = Number(snapshot.macd || analysisContext.macd || 0);
+
+    const trend = changePercent > 1.5 ? '短线偏强' : changePercent < -1.5 ? '短线偏弱' : '震荡整理';
+    const maSignal = ma5 > 0 && ma20 > 0 ? (ma5 >= ma20 ? 'MA5 位于 MA20 上方，趋势偏多' : 'MA5 位于 MA20 下方，趋势偏空') : '均线数据不足，采用价格动量替代判断';
+    const rsiSignal = rsi >= 70 ? 'RSI 进入超买区，需防冲高回落' : rsi <= 30 ? 'RSI 进入超卖区，关注技术反弹' : 'RSI 位于中性区间，动量平衡';
+    const macdSignal = macd > 0 ? 'MACD 位于零轴上方，动量偏多' : macd < 0 ? 'MACD 位于零轴下方，动量偏空' : 'MACD 接近零轴，方向信号不强';
+
+    let recommendation = analysisContext.recommendation || '持有';
+    if (!analysisContext.recommendation) {
+      if (changePercent > 1.5 && macd >= 0) recommendation = '谨慎买入';
+      else if (changePercent < -1.5 && macd < 0) recommendation = '减仓观望';
+    }
+
+    const confidence = Number(analysisContext.confidence || 70);
+    const volume = Number(snapshot.volume || snapshot.vol || 0);
+    const volumeText = volume > 0 ? `${(volume / 10000).toFixed(2)}万手` : '暂缺';
+    const riskNote = confidence >= 75
+      ? '信号一致性较好，但仍需执行止损纪律。'
+      : '当前信号分歧较大，建议轻仓并等待确认。';
+
+    return `📊 ${stockCode.toUpperCase()} 全面分析结果
+
+【价格趋势】
+• 最新价: ${price > 0 ? price.toFixed(2) : 'N/A'} 元
+• 当日波动: ${rawChange.toFixed(2)} 元 (${changePercent.toFixed(2)}%)
+• 区间价格: 开盘 ${open.toFixed(2)} / 最高 ${high.toFixed(2)} / 最低 ${low.toFixed(2)}
+• 量能状态: ${volumeText}
+• 趋势结论: ${trend}
+
+【技术指标】
+• ${maSignal}
+• ${rsiSignal}
+• ${macdSignal}
+
+【投资建议】
+• 当前建议: ${recommendation}
+• 建议仓位: ${rsi >= 70 ? '30%' : rsi <= 30 ? '50%' : '40%'}
+• 参考止损: ${price > 0 ? (price * 0.95).toFixed(2) : 'N/A'} 元
+• 参考止盈: ${price > 0 ? (price * 1.10).toFixed(2) : 'N/A'} 元
+• 模型置信度: ${confidence}%
+
+【风险提示】
+${riskNote}
+投资有风险，建议结合市场环境与个人风险承受能力进行决策。`;
   }
 
   // 生成智能回答(深度学习版)

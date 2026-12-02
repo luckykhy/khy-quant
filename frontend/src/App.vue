@@ -1,37 +1,105 @@
 <template>
-  <router-view />
+  <GlobalErrorBoundary>
+    <router-view />
+  </GlobalErrorBoundary>
   <!-- 🔥 全局同步通知组件 -->
   <SyncNotification />
+  <FirstLaunchLoader
+    :visible="showFirstLaunchLoader"
+    :progress="launchProgress"
+    :status-text="launchStatus"
+    :step-text="launchStep"
+  />
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useUserStore } from '@/stores/user'
 import SyncNotification from '@/components/SyncNotification.vue'
+import GlobalErrorBoundary from '@/components/GlobalErrorBoundary.vue'
+import FirstLaunchLoader from '@/components/FirstLaunchLoader.vue'
 
 const userStore = useUserStore()
+const showFirstLaunchLoader = ref(false)
+const launchProgress = ref(0)
+const launchStatus = ref('正在准备应用资源...')
+const launchStep = ref('初始化')
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function updateLaunch(step, progress, statusText) {
+  launchStep.value = step
+  launchProgress.value = progress
+  launchStatus.value = statusText
+}
+
+function runWhenIdle(task) {
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    window.requestIdleCallback(() => task().catch(() => null), { timeout: 1200 })
+    return
+  }
+  setTimeout(() => {
+    task().catch(() => null)
+  }, 80)
+}
+
+async function ensureUserInfo() {
+  if (userStore.isAuthenticated() && !userStore.user) {
+    try {
+      await userStore.fetchUserInfo()
+    } catch (error) {
+      await userStore.logout({ skipRemote: true })
+    }
+  }
+}
+
+async function preloadCriticalChunks() {
+  await import('@/views/Dashboard.vue').catch(() => null)
+}
+
+function preloadNonCriticalChunks() {
+  runWhenIdle(async () => {
+    await Promise.all([
+      import('@/views/Trading.vue'),
+      import('@/components/TradingAgentsBotSimple.vue')
+    ])
+  })
+}
+
+async function runLaunchSequence() {
+  const firstLaunch = localStorage.getItem('khy_first_launch_done') !== 'true'
+  if (!firstLaunch) return
+
+  showFirstLaunchLoader.value = true
+  updateLaunch('读取配置', 12, '正在读取本地配置与网络模式...')
+  await sleep(100)
+
+  updateLaunch('预热页面', 34, '正在预加载核心页面...')
+  await preloadCriticalChunks()
+  await sleep(80)
+
+  updateLaunch('恢复登录', 62, '正在恢复账号状态...')
+  await ensureUserInfo()
+  await sleep(90)
+
+  updateLaunch('完成', 100, '资源加载完成，正在进入系统...')
+  localStorage.setItem('khy_first_launch_done', 'true')
+  await sleep(120)
+  showFirstLaunchLoader.value = false
+
+  // 非关键模块放到空闲时预热，减少首启阻塞
+  preloadNonCriticalChunks()
+}
 
 // 应用启动时获取用户信息
 onMounted(async () => {
-  console.log('=== App.vue 启动 ===')
-  console.log('Token存在:', !!userStore.token)
-  console.log('用户信息存在:', !!userStore.user)
-  console.log('是否已认证:', userStore.isAuthenticated())
-  
-  // 如果有token但没有用户信息，则获取用户信息
-  if (userStore.isAuthenticated() && !userStore.user) {
-    console.log('有token但无用户信息，开始获取...')
-    try {
-      await userStore.fetchUserInfo()
-      console.log('App.vue - 用户信息获取成功:', userStore.user)
-    } catch (error) {
-      console.error('App.vue - 获取用户信息失败:', error)
-      // 如果获取失败，可能token已过期，清除登录状态
-      userStore.logout()
-    }
-  } else {
-    console.log('无需获取用户信息')
-  }
+  await runLaunchSequence()
+  await ensureUserInfo()
+  preloadNonCriticalChunks()
+
+  window.dispatchEvent(new Event('khy-app-ready'))
 })
 </script>
 
@@ -40,6 +108,13 @@ onMounted(async () => {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  overflow-x: hidden;
 }
 
 body {

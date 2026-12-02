@@ -1,4 +1,7 @@
 <template>
+  <!-- 全局小K助手（移动端和桌面端都可用） -->
+  <TradingAgentsBot />
+
   <!-- 移动端布局 -->
   <MobileLayout v-if="isMobileDevice">
     <router-view />
@@ -6,9 +9,6 @@
   
   <!-- 桌面端布局 -->
   <el-container v-else class="layout-container">
-    <!-- TradingAgents机器人 -->
-    <TradingAgentsBot />
-    
     <!-- 顶部导航栏 -->
     <el-header class="top-header" :class="{ 'is-collapsed': isHeaderCollapsed }">
       <div class="header-content">
@@ -52,6 +52,10 @@
               <el-icon><DataBoard /></el-icon>
               <span>数据源</span>
             </el-menu-item>
+            <el-menu-item index="/agent-architecture">
+              <el-icon><Cpu /></el-icon>
+              <span>智能体架构</span>
+            </el-menu-item>
             <el-menu-item index="/announcements">
               <el-icon><Bell /></el-icon>
               <span>通知公告</span>
@@ -63,6 +67,10 @@
             <el-menu-item index="/profile">
               <img src="/school-badge.svg" alt="个人中心" class="menu-badge-icon" />
               <span>个人中心</span>
+            </el-menu-item>
+            <el-menu-item index="/api-keys">
+              <el-icon><Key /></el-icon>
+              <span>API Key</span>
             </el-menu-item>
             <el-menu-item v-if="isAdmin" index="/about">
               <el-icon><InfoFilled /></el-icon>
@@ -95,6 +103,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+                <el-dropdown-item command="api-keys">API Key 管理</el-dropdown-item>
                 <el-dropdown-item v-if="isAdmin" command="admin" divided>
                   <el-icon><Setting /></el-icon>
                   管理后台
@@ -130,21 +139,22 @@ import { ElMessage } from 'element-plus'
 import TradingAgentsBot from '@/components/TradingAgentsBotSimple.vue'
 import MobileLayout from '@/components/MobileLayout.vue'
 import { isMobile } from '@/utils/device'
-import { 
-  Bell, 
-  User, 
-  ArrowDown, 
-  Odometer, 
-  TrendCharts, 
-  Document, 
-  DataAnalysis, 
-  ShoppingCart, 
+import {
+  Bell,
+  User,
+  ArrowDown,
+  Odometer,
+  TrendCharts,
+  Document,
+  DataAnalysis,
+  ShoppingCart,
   ChatDotRound,
   InfoFilled,
   Setting,
   DataBoard,
   ArrowDownBold,
-  ArrowUpBold
+  ArrowUpBold,
+  Key
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -182,6 +192,8 @@ const handleCommand = (command) => {
     router.push('/login')
   } else if (command === 'profile') {
     router.push('/profile')
+  } else if (command === 'api-keys') {
+    router.push('/api-keys')
   } else if (command === 'admin') {
     goToAdmin()
   }
@@ -437,10 +449,11 @@ onUnmounted(() => {
   height: 100vh;
 }
 
-/* 为需要padding的页面添加样式 */
+/* Content area: fluid padding, full-width */
 .main-content > :not(.professional-trading) {
-  padding: 20px;
+  padding: var(--content-padding);
   min-height: 100%;
+  width: 100%;
 }
 
 /* 响应式 - 移动端 */
@@ -464,22 +477,26 @@ onUnmounted(() => {
   .header-left {
     gap: 8px;
   }
-  
+
   .logo-image {
     height: 26px;
     max-height: 26px;
-    max-width: 100px; /* 🔥 小屏幕限制宽度 */
+    max-width: 100px;
   }
-  
+
+  .main-content > :not(.professional-trading) {
+    padding: var(--content-padding);
+  }
+
   .top-menu {
     overflow-x: auto;
     overflow-y: hidden;
   }
-  
+
   .top-menu::-webkit-scrollbar {
     height: 3px;
   }
-  
+
   .top-menu::-webkit-scrollbar-thumb {
     background-color: rgba(255, 255, 255, 0.3);
     border-radius: 2px;

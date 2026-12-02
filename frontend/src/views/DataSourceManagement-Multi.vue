@@ -5,7 +5,7 @@
         <img src="/icons/database.svg" class="header-icon" alt="数据源" />
         数据源管理中心
       </h1>
-      <p class="subtitle">管理和切换多个数据源 - 支持AData、AKShare、EFinance</p>
+      <p class="subtitle">Manage data sources — AKShare, AData, EFinance, Enhanced Mock</p>
     </div>
 
     <!-- 调试日志面板 -->
@@ -52,104 +52,6 @@
 
     <!-- 数据源卡片列表 -->
     <div class="sources-grid">
-      <!-- iFinD 数据源 -->
-      <div class="source-card" :class="{ active: activeSource.key === 'ifind' }">
-        <div class="card-header">
-          <div class="source-info">
-            <h3>iFinD</h3>
-            <span class="source-desc">同花顺专业金融数据终端</span>
-            <span class="pro-badge">专业版</span>
-          </div>
-          <div class="source-status" :class="sources.ifind.status">
-            <span class="status-dot"></span>
-            <span>{{ sources.ifind.statusText }}</span>
-          </div>
-        </div>
-
-        <div class="card-body">
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="label">市场</span>
-              <span class="value">全市场</span>
-            </div>
-            <div class="info-item">
-              <span class="label">类型</span>
-              <span class="value">实时+历史</span>
-            </div>
-            <div class="info-item">
-              <span class="label">费用</span>
-              <span class="value">付费</span>
-            </div>
-            <div class="info-item">
-              <span class="label">稳定性</span>
-              <span class="value">⭐⭐⭐⭐⭐</span>
-            </div>
-          </div>
-
-          <div class="card-actions">
-            <button 
-              class="btn-config" 
-              @click="openConfigDialog('ifind')"
-            >
-              <img src="/icons/settings.svg" class="btn-icon" alt="配置" />
-              配置API
-            </button>
-            <button 
-              class="btn-test" 
-              @click="testSource('ifind')"
-              :disabled="sources.ifind.testing"
-            >
-              {{ sources.ifind.testing ? '测试中...' : '测试连接' }}
-            </button>
-            <button 
-              class="btn-activate" 
-              :class="{ enabled: sources.ifind.enabled }"
-              @click="activateSource('ifind')"
-            >
-              <img v-if="sources.ifind.enabled" src="/icons/check.svg" class="btn-icon" alt="已启用" />
-              {{ sources.ifind.enabled ? '已启用' : '启用' }}
-            </button>
-          </div>
-
-          <!-- 测试结果 -->
-          <div v-if="sources.ifind.testResult" class="test-result" :class="sources.ifind.testResult.success ? 'success' : 'error'">
-            <div class="result-header">
-              <span class="result-status">
-                <img v-if="sources.ifind.testResult.success" src="/icons/success.svg" class="status-icon" alt="成功" />
-                <img v-else src="/icons/error.svg" class="status-icon" alt="失败" />
-                {{ sources.ifind.testResult.success ? '测试成功' : '测试失败' }}
-              </span>
-              <span v-if="sources.ifind.testResult.success" class="result-time">
-                {{ sources.ifind.testResult.responseTime }}ms
-              </span>
-            </div>
-            <!-- 预定义数据警告 -->
-            <div v-if="sources.ifind.testResult.success && sources.ifind.testResult.isPredefined" class="predefined-warning">
-              <img src="/icons/warning.svg" class="warning-icon" alt="警告" />
-              使用预定义数据（未配置Token或API不可用）
-            </div>
-            <div v-if="sources.ifind.testResult.success && sources.ifind.testResult.samples" class="result-samples">
-              <div v-for="(sample, idx) in sources.ifind.testResult.samples.slice(0, 2)" :key="idx" class="sample">
-                <div class="sample-info">
-                  <span class="sample-name">{{ sample.name }}</span>
-                  <span class="sample-price">¥{{ sample.price }}</span>
-                  <span class="sample-change" :class="parseFloat(sample.change) >= 0 ? 'up' : 'down'">
-                    {{ parseFloat(sample.change) >= 0 ? '+' : '' }}{{ sample.change }}%
-                  </span>
-                  <span v-if="sample.isPredefined" class="predefined-badge">模拟</span>
-                </div>
-                <button class="btn-goto-trading-mini" @click="gotoTrading(sample.symbol)" title="前往交易">
-                  <img src="/icons/chart-up.svg" class="chart-icon" alt="交易" />
-                </button>
-              </div>
-            </div>
-            <div v-else-if="!sources.ifind.testResult.success" class="result-error">
-              {{ sources.ifind.testResult.error }}
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- AData 数据源 -->
       <div class="source-card" :class="{ active: activeSource.key === 'adata' }">
         <div class="card-header">
@@ -426,99 +328,6 @@
         </div>
       </div>
 
-      <!-- KHYShare 智能爬虫数据源 -->
-      <div class="source-card khyshare-card" :class="{ active: activeSource.key === 'khyshare' }">
-        <div class="card-header">
-          <div class="source-info">
-            <h3>KHYShare</h3>
-            <span class="source-desc">智能爬虫 - 多源融合</span>
-          </div>
-          <div class="source-status" :class="sources.khyshare.status">
-            <span class="status-dot"></span>
-            <span>{{ sources.khyshare.statusText }}</span>
-          </div>
-        </div>
-
-        <div class="card-body">
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="label">市场</span>
-              <span class="value">沪深A股</span>
-            </div>
-            <div class="info-item">
-              <span class="label">类型</span>
-              <span class="value">实时行情</span>
-            </div>
-            <div class="info-item">
-              <span class="label">费用</span>
-              <span class="value">完全免费</span>
-            </div>
-            <div class="info-item">
-              <span class="label">稳定性</span>
-              <span class="value">⭐⭐⭐⭐⭐</span>
-            </div>
-          </div>
-
-          <!-- 特性标签 -->
-          <div class="feature-tags">
-            <span class="feature-tag">多源融合</span>
-            <span class="feature-tag">反爬虫</span>
-            <span class="feature-tag">智能降级</span>
-            <span class="feature-tag">IP保护</span>
-          </div>
-
-          <div class="card-actions">
-            <button 
-              class="btn-test" 
-              @click="testSource('khyshare')"
-              :disabled="sources.khyshare.testing"
-            >
-              {{ sources.khyshare.testing ? '测试中...' : '测试连接' }}
-            </button>
-            <button 
-              class="btn-activate" 
-              :class="{ enabled: sources.khyshare.enabled }"
-              @click="activateSource('khyshare')"
-            >
-              <img v-if="sources.khyshare.enabled" src="/icons/check.svg" class="btn-icon" alt="已启用" />
-              {{ sources.khyshare.enabled ? '已启用' : '启用' }}
-            </button>
-          </div>
-
-          <!-- 测试结果 -->
-          <div v-if="sources.khyshare.testResult" class="test-result" :class="sources.khyshare.testResult.success ? 'success' : 'error'">
-            <div class="result-header">
-              <span class="result-status">
-                <img v-if="sources.khyshare.testResult.success" src="/icons/success.svg" class="status-icon" alt="成功" />
-                <img v-else src="/icons/error.svg" class="status-icon" alt="失败" />
-                {{ sources.khyshare.testResult.success ? '测试成功' : '测试失败' }}
-              </span>
-              <span v-if="sources.khyshare.testResult.success" class="result-time">
-                {{ sources.khyshare.testResult.responseTime }}ms
-              </span>
-            </div>
-            <div v-if="sources.khyshare.testResult.success && sources.khyshare.testResult.samples" class="result-samples">
-              <div v-for="(sample, idx) in sources.khyshare.testResult.samples.slice(0, 2)" :key="idx" class="sample">
-                <div class="sample-info">
-                  <span class="sample-name">{{ sample.name }}</span>
-                  <span class="sample-price">¥{{ sample.price }}</span>
-                  <span class="sample-change" :class="parseFloat(sample.change) >= 0 ? 'up' : 'down'">
-                    {{ parseFloat(sample.change) >= 0 ? '+' : '' }}{{ sample.change }}%
-                  </span>
-                  <span class="data-source-badge">{{ sample.dataSource }}</span>
-                </div>
-                <button class="btn-goto-trading-mini" @click="gotoTrading(sample.symbol)" title="前往交易">
-                  <img src="/icons/chart-up.svg" class="chart-icon" alt="交易" />
-                </button>
-              </div>
-            </div>
-            <div v-else-if="!sources.khyshare.testResult.success" class="result-error">
-              {{ sources.khyshare.testResult.error }}
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- 增强模拟数据源 -->
       <div class="source-card" :class="{ active: activeSource.key === 'mock' }">
         <div class="card-header">
@@ -616,12 +425,10 @@
         <div class="guide-section">
           <h4>数据源对比</h4>
           <ul>
-            <li><strong>iFinD</strong>: 同花顺专业金融数据终端,需要Token认证,付费服务</li>
-            <li><strong>AData</strong>: 本地Python库,源码集成,适合离线使用</li>
-            <li><strong>AKShare</strong>: 完全免费,数据最全,源码集成,推荐使用</li>
-            <li><strong>EFinance</strong>: 东方财富官方,稳定性最高,源码集成</li>
-            <li><strong>KHYShare</strong>: 智能爬虫,多源融合,反爬虫机制,完全免费</li>
-            <li><strong>增强模拟数据</strong>: 高质量模拟数据,100%可用,适合测试和演示</li>
+            <li><strong>AKShare</strong>: Free, most comprehensive, recommended primary source</li>
+            <li><strong>AData</strong>: Local Python library, good for offline use</li>
+            <li><strong>EFinance</strong>: Eastmoney data interface, stable and reliable</li>
+            <li><strong>Enhanced Mock</strong>: High-quality simulated data, 100% available, ideal for testing</li>
           </ul>
         </div>
         <div class="guide-section">
@@ -653,72 +460,14 @@
     </div>
   </div>
 
-  <!-- iFinD配置对话框 -->
-  <el-dialog
-    v-model="configDialog.visible"
-    :title="`配置 ${configDialog.sourceName}`"
-    width="500px"
-    :close-on-click-modal="false"
-  >
-    <el-form :model="configDialog" label-width="100px">
-      <el-form-item label="API地址">
-        <el-input
-          v-model="configDialog.apiUrl"
-          placeholder="http://localhost:8001"
-          clearable
-        >
-          <template #prepend>
-            <el-icon><Link /></el-icon>
-          </template>
-        </el-input>
-        <div class="form-tip">iFinD HTTP API服务地址</div>
-      </el-form-item>
-
-      <el-form-item label="访问令牌">
-        <el-input
-          v-model="configDialog.token"
-          type="password"
-          placeholder="请输入iFinD访问令牌"
-          show-password
-          clearable
-        >
-          <template #prepend>
-            <el-icon><Key /></el-icon>
-          </template>
-        </el-input>
-        <div class="form-tip">从iFinD管理后台获取</div>
-      </el-form-item>
-
-      <el-alert
-        title="提示"
-        type="info"
-        :closable="false"
-        show-icon
-      >
-        <template #default>
-          <div class="config-tips">
-            <p>• 如果不配置Token,系统将使用预定义数据(基于真实市场)</p>
-            <p>• 预定义数据适合开发测试和演示答辩</p>
-            <p>• 配置Token后可获取实时真实数据</p>
-          </div>
-        </template>
-      </el-alert>
-    </el-form>
-
-    <template #footer>
-      <span class="dialog-footer">
-        <el-button @click="configDialog.visible = false">取消</el-button>
-        <el-button type="primary" @click="saveConfig">保存配置</el-button>
-      </span>
-    </template>
-  </el-dialog>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import request from '@/utils/request'
 import { ElMessage } from 'element-plus'
-import { Link, Key } from '@element-plus/icons-vue'
+
+const ACTIVE_SOURCE_KEYS = ['akshare', 'adata', 'efinance', 'mock']
 
 // 🔥 调试日志
 const debugLogs = ref([])
@@ -768,89 +517,77 @@ const clearLogs = () => {
 
 // 数据源配置
 const sources = ref({
-  ifind: {
-    key: 'ifind',
-    name: 'iFinD',
-    status: 'unknown',
-    statusText: '未测试',
+  akshare: {
+    key: 'akshare',
+    name: 'AKShare',
+    status: 'success',
+    statusText: '正常',
     testing: false,
     testResult: null,
-    enabled: false,  // 🔥 默认禁用，需要配置Token
-    requiresConfig: true,  // 需要配置
-    config: {
-      apiUrl: '',
-      token: ''
-    }
+    enabled: true
   },
   adata: {
     key: 'adata',
     name: 'AData',
-    status: 'unknown',
-    statusText: '未测试',
+    status: 'success',
+    statusText: '正常',
     testing: false,
     testResult: null,
-    enabled: false  // 🔥 默认禁用，从后端加载真实状态
-  },
-  akshare: {
-    key: 'akshare',
-    name: 'AKShare',
-    status: 'unknown',
-    statusText: '未测试',
-    testing: false,
-    testResult: null,
-    enabled: false  // 🔥 默认禁用
+    enabled: true
   },
   efinance: {
     key: 'efinance',
     name: 'EFinance',
-    status: 'unknown',
-    statusText: '未测试',
+    status: 'success',
+    statusText: '正常',
     testing: false,
     testResult: null,
-    enabled: false  // 🔥 默认禁用
-  },
-  khyshare: {
-    key: 'khyshare',
-    name: 'KHYShare',
-    status: 'unknown',
-    statusText: '未测试',
-    testing: false,
-    testResult: null,
-    enabled: false  // 🔥 默认禁用
+    enabled: true
   },
   mock: {
     key: 'mock',
     name: '增强模拟数据',
-    status: 'unknown',
-    statusText: '未测试',
+    status: 'success',
+    statusText: '正常',
     testing: false,
     testResult: null,
-    enabled: true  // 🔥 默认启用（开箱即用）
+    enabled: true
   }
-})
-
-// 配置对话框
-const configDialog = ref({
-  visible: false,
-  sourceKey: '',
-  sourceName: '',
-  apiUrl: '',
-  token: ''
 })
 
 // 当前激活的数据源
 const activeSource = ref({
-  key: 'mock',
-  name: '增强模拟数据',
-  badge: '默认'
+  key: 'akshare',
+  name: 'AKShare',
+  badge: '主'
 })
+
+const enforceSourcePolicy = () => {
+  ACTIVE_SOURCE_KEYS.forEach((key) => {
+    if (sources.value[key]) {
+      sources.value[key].enabled = true
+      if (sources.value[key].status === 'disabled') {
+        sources.value[key].status = 'success'
+        sources.value[key].statusText = '正常'
+      }
+    }
+  })
+
+  if (!ACTIVE_SOURCE_KEYS.includes(activeSource.value.key)) {
+    activeSource.value = {
+      key: 'akshare',
+      name: 'AKShare',
+      badge: '主'
+    }
+  }
+}
 
 // 计算所有激活的数据源(按优先级排序)
 const activeSources = computed(() => {
   const enabled = []
   
   // 按优先级顺序检查
-  const priority = ['ifind', 'adata', 'akshare', 'efinance', 'khyshare', 'mock']
+  const priority = ['akshare', 'adata', 'efinance', 'mock']
   
   priority.forEach(key => {
     if (sources.value[key] && sources.value[key].enabled) {
@@ -872,6 +609,7 @@ const activeSources = computed(() => {
 
 // 从后端加载数据源状态
 onMounted(async () => {
+  enforceSourcePolicy()
   addLog('info', '🚀 页面加载,开始初始化数据源状态')
   
   // 1. 从localStorage加载激活的数据源
@@ -900,14 +638,14 @@ onMounted(async () => {
       
       // 更新所有数据源的启用状态
       response.data.sources.forEach(source => {
-        if (sources.value[source.key]) {
+        if (sources.value[source.key] && ACTIVE_SOURCE_KEYS.includes(source.key)) {
           sources.value[source.key].enabled = source.enabled
           addLog('info', `  - ${source.name}: ${source.enabled ? '✅ 已启用' : '❌ 已禁用'}`)
         }
       })
       
       // 更新当前激活的数据源
-      if (response.data.currentLocked) {
+      if (response.data.currentLocked && ACTIVE_SOURCE_KEYS.includes(response.data.currentLocked.key)) {
         activeSource.value = {
           key: response.data.currentLocked.key,
           name: response.data.currentLocked.name,
@@ -916,7 +654,7 @@ onMounted(async () => {
         addLog('success', `🔒 当前锁定数据源: ${response.data.currentLocked.name}`)
       } else {
         // 使用第一个启用的数据源
-        const firstEnabled = response.data.sources.find(s => s.enabled)
+        const firstEnabled = response.data.sources.find(s => s.enabled && ACTIVE_SOURCE_KEYS.includes(s.key))
         if (firstEnabled) {
           activeSource.value = {
             key: firstEnabled.key,
@@ -935,12 +673,19 @@ onMounted(async () => {
     addLog('error', `❌ 加载数据源状态失败: ${error.message}`)
     addLog('debug', `错误详情: ${JSON.stringify(error.response?.data || error)}`)
   }
+
+  enforceSourcePolicy()
   
   addLog('info', '✨ 数据源初始化完成')
 })
 
 // 测试数据源
 const testSource = async (sourceKey) => {
+  if (!ACTIVE_SOURCE_KEYS.includes(sourceKey)) {
+    ElMessage.warning('该数据源已停用')
+    return
+  }
+
   const source = sources.value[sourceKey]
   
   addLog('info', `🧪 开始测试数据源: ${source.name}`)
@@ -1014,6 +759,11 @@ const testSource = async (sourceKey) => {
 
 // 激活数据源（多选模式）
 const activateSource = async (sourceKey) => {
+  if (!ACTIVE_SOURCE_KEYS.includes(sourceKey)) {
+    ElMessage.warning('该数据源已停用')
+    return
+  }
+
   const source = sources.value[sourceKey]
   const currentEnabled = source.enabled || false
   const newEnabled = !currentEnabled
@@ -1049,15 +799,15 @@ const activateSource = async (sourceKey) => {
       
       // 🔥 更新当前激活的主数据源（优先级最高的启用数据源）
       const enabledSources = response.data.allSources
-        .filter(s => s.enabled && s.key !== 'mock')
+        .filter(s => s.enabled && ACTIVE_SOURCE_KEYS.includes(s.key) && s.key !== 'mock')
         .sort((a, b) => a.priority - b.priority)
       
       if (enabledSources.length > 0) {
         const primary = enabledSources[0]
         const badgeMap = {
-          adata: '默认',
           akshare: '推荐',
-          efinance: '稳定',
+          adata: '默认',
+          efinance: '备用',
           mock: '增强'
         }
         
@@ -1084,6 +834,8 @@ const activateSource = async (sourceKey) => {
     addLog('debug', `异常详情: ${JSON.stringify(error.response?.data || error)}`)
     ElMessage.error('更新数据源配置失败')
   }
+
+  enforceSourcePolicy()
 }
 
 // 🔥 前往交易页面
@@ -1106,71 +858,13 @@ const gotoTrading = (symbol) => {
   ElMessage.success(`正在跳转到 ${symbol} 交易页面...`)
 }
 
-// 🔥 打开配置对话框
-const openConfigDialog = (sourceKey) => {
-  const source = sources.value[sourceKey]
-  
-  configDialog.value = {
-    visible: true,
-    sourceKey: sourceKey,
-    sourceName: source.name,
-    apiUrl: source.config?.apiUrl || 'http://localhost:8001',
-    token: source.config?.token || ''
-  }
-  
-  addLog('info', `📝 打开 ${source.name} 配置对话框`)
-}
-
-// 🔥 保存配置
-const saveConfig = async () => {
-  const { sourceKey, apiUrl, token } = configDialog.value
-  
-  addLog('info', `💾 保存 ${configDialog.value.sourceName} 配置`)
-  addLog('debug', `  - API地址: ${apiUrl}`)
-  addLog('debug', `  - Token: ${token ? '已设置' : '未设置'}`)
-  
-  try {
-    // 保存到本地
-    sources.value[sourceKey].config = {
-      apiUrl,
-      token
-    }
-    
-    // 发送到后端
-    const response = await request.post('/comprehensive-data/sources/config', {
-      sourceKey,
-      config: {
-        apiUrl,
-        token
-      }
-    })
-    
-    if (response.success) {
-      addLog('success', `✅ ${configDialog.value.sourceName} 配置保存成功`)
-      ElMessage.success('配置保存成功')
-      configDialog.value.visible = false
-      
-      // 自动测试连接
-      setTimeout(() => {
-        testSource(sourceKey)
-      }, 500)
-    } else {
-      addLog('error', `❌ 配置保存失败: ${response.message}`)
-      ElMessage.error(response.message || '配置保存失败')
-    }
-  } catch (error) {
-    addLog('error', `❌ 配置保存异常: ${error.message}`)
-    ElMessage.error('配置保存失败')
-  }
-}
 
 </script>
 
 <style scoped>
 .data-source-management-multi {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
+  padding: var(--content-padding);
+  width: 100%;
 }
 
 /* 🔥 调试日志面板样式 */
@@ -1342,7 +1036,7 @@ const saveConfig = async () => {
 
 .active-source-banner {
   background: linear-gradient(135deg, #8B4513 0%, #A0522D 50%, #CD853F 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 20px 24px;
   margin-bottom: 24px;
   box-shadow: 0 4px 6px rgba(139, 69, 19, 0.2);
@@ -1380,7 +1074,7 @@ const saveConfig = async () => {
 
 .banner-badge {
   padding: 4px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 12px;
   font-weight: 500;
   background: rgba(255, 255, 255, 0.2);
@@ -1395,7 +1089,7 @@ const saveConfig = async () => {
 
 .source-card {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 2px solid #e5e7eb;
   overflow: hidden;
   transition: all 0.3s ease;
@@ -1756,7 +1450,7 @@ const saveConfig = async () => {
 
 .usage-guide {
   background: white;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 24px;
   border: 1px solid #e5e7eb;
 }
@@ -1822,116 +1516,4 @@ const saveConfig = async () => {
   overflow-x: auto;
 }
 
-/* 🔥 KHYShare智能爬虫样式 - 绿色渐变 */
-.khyshare-card {
-  background: linear-gradient(135deg, #10b981 0%, #059669 50%, #047857 100%);
-  border-color: #10b981;
-}
-
-.khyshare-card:hover {
-  border-color: #059669;
-  box-shadow: 0 8px 16px rgba(16, 185, 129, 0.3);
-}
-
-.khyshare-card.active {
-  border-color: #059669;
-  box-shadow: 0 8px 16px rgba(16, 185, 129, 0.4);
-}
-
-.khyshare-card .card-header {
-  background: rgba(255, 255, 255, 0.1);
-  border-bottom-color: rgba(255, 255, 255, 0.2);
-}
-
-.khyshare-card .source-info h3,
-.khyshare-card .source-desc,
-.khyshare-card .info-item .label,
-.khyshare-card .info-item .value {
-  color: white;
-}
-
-.khyshare-card .source-status {
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-}
-
-.khyshare-card .feature-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.khyshare-card .feature-tag {
-  padding: 4px 12px;
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-.khyshare-card .data-source-badge {
-  padding: 2px 8px;
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-  font-size: 11px;
-  font-weight: 500;
-  border-radius: 4px;
-  margin-left: 8px;
-}
-
-.pro-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  background: linear-gradient(135deg, #ffd700 0%, #ffed4e 100%);
-  color: #333;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 4px;
-  margin-left: 8px;
-  box-shadow: 0 2px 4px rgba(255, 215, 0, 0.3);
-}
-
-.btn-config {
-  padding: 8px 16px;
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.btn-config:hover {
-  background: rgba(255, 255, 255, 0.3);
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
-.btn-config .btn-icon {
-  width: 16px;
-  height: 16px;
-}
-
-/* 配置对话框样式 */
-.form-tip {
-  font-size: 12px;
-  color: #6b7280;
-  margin-top: 4px;
-}
-
-.config-tips {
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.config-tips p {
-  margin: 4px 0;
-}
 </style>

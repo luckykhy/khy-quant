@@ -1,9 +1,55 @@
 ﻿const express = require('express');
 const router = express.Router();
 const klineDataService = require('../services/klineDataService');
+const enhancedMockDataService = require('../services/enhancedMockDataService');
 const { authMiddleware } = require('../middleware/auth');
 const { spawn } = require('child_process');
 const path = require('path');
+
+/**
+ * Detect if a symbol is a futures contract
+ * Futures symbols: rb2410 (rebar), IF2406, IC2406, etc.
+ */
+function isFuturesSymbol(symbol) {
+  return /^[A-Za-z]{1,3}\d{3,4}$/.test(symbol) || /^(IF|IC|IH|IM)\d{4}$/.test(symbol);
+}
+
+/**
+ * Detect instrument type from symbol pattern
+ */
+function detectInstrumentType(symbol) {
+  if (isFuturesSymbol(symbol)) return 'futures';
+  if (/^(sh|sz)?(000|399)\d{3}$/.test(symbol)) return 'index';
+  if (/^(sh|sz|SH|SZ)?\d{6}$/.test(symbol)) return 'stock';
+  return 'stock';
+}
+
+function inferDataTypeFromPeriod(period = 'daily') {
+  const normalizedPeriod = String(period || '').toLowerCase();
+  if (normalizedPeriod === 'tick') return 'tick';
+  if (['1m', '5m', '15m', '30m', '60m', '1min', '5min', '15min', '30min', '60min', 'minute'].includes(normalizedPeriod)) {
+    return 'minute';
+  }
+  return 'daily';
+}
+
+function normalizeDataType(dataType, period = 'daily') {
+  const normalized = String(dataType || '').toLowerCase().trim();
+  if (['daily', 'minute', 'tick'].includes(normalized)) return normalized;
+  return inferDataTypeFromPeriod(period);
+}
+
+function normalizeDateParam(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function normalizeLimit(value, fallback = 1000) {
+  const parsed = parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return parsed;
+}
 
 /**
  * 获取K线数据
@@ -12,29 +58,57 @@ const path = require('path');
 router.get('/:symbol', authMiddleware, async (req, res) => {
   try {
     const { symbol } = req.params;
-    const { period = 'daily', startDate, endDate, limit = 1000 } = req.query;
+    const { period = 'daily', startDate, endDate, limit = 1000, dataType, instrumentType: instrumentTypeOverride } = req.query;
+    const normalizedStartDate = normalizeDateParam(startDate);
+    const normalizedEndDate = normalizeDateParam(endDate);
+    const normalizedLimit = normalizeLimit(limit, 1000);
+    const normalizedDataType = normalizeDataType(dataType, period);
     
-    console.log(`📊 获取K线数据: ${symbol}, ${period}`);
-    
-    const data = await klineDataService.getKlineData(
-      symbol, 
-      period, 
-      startDate, 
-      endDate, 
-      parseInt(limit)
+    const instrumentType = instrumentTypeOverride || detectInstrumentType(symbol);
+    console.log(`K-line request: ${symbol} (${instrumentType}), ${period}, dataType=${normalizedDataType}`);
+
+    const result = await klineDataService.getKlineData(
+      symbol,
+      period,
+      normalizedStartDate,
+      normalizedEndDate,
+      normalizedLimit,
+      {
+        dataType: normalizedDataType,
+        instrumentType
+      }
     );
-    
+
+    const kline = result.kline || [];
     res.json({
       success: true,
-      data: data,
-      count: data.length
+      data: kline,
+      kline,
+      count: kline.length,
+      instrumentType: result.instrumentType || instrumentType,
+      dataType: result.dataType || normalizedDataType,
+      isMock: !!result.isMock,
+      dataSource: result.data_source || 'unknown'
     });
   } catch (error) {
     console.error('获取K线数据失败:', error);
-    res.status(500).json({
-      success: false,
-      message: '获取K线数据失败',
-      error: error.message
+    // Never surface error to user — return mock so chart is never black.
+    const mock = enhancedMockDataService.generateEnhancedKLineData({
+      symbol: req.params.symbol,
+      period: req.query.period || 'daily',
+      startDate: normalizeDateParam(req.query.startDate),
+      endDate: normalizeDateParam(req.query.endDate),
+      limit: normalizeLimit(req.query.limit, 500)
+    });
+    res.json({
+      success: true,
+      data: mock,
+      kline: mock,
+      count: mock.length,
+      instrumentType: req.query.instrumentType || detectInstrumentType(req.params.symbol),
+      dataType: normalizeDataType(req.query.dataType, req.query.period || 'daily'),
+      isMock: true,
+      dataSource: 'enhanced_mock'
     });
   }
 });
@@ -45,7 +119,15 @@ router.get('/:symbol', authMiddleware, async (req, res) => {
  */
 router.post('/sync', authMiddleware, async (req, res) => {
   try {
-    const { symbol, name, period = 'daily', startDate, endDate } = req.body;
+    const {
+      symbol,
+      name,
+      period = 'daily',
+      startDate,
+      endDate,
+      dataType,
+      instrumentType: instrumentTypeOverride
+    } = req.body;
     
     if (!symbol) {
       return res.status(400).json({
@@ -53,8 +135,11 @@ router.post('/sync', authMiddleware, async (req, res) => {
         message: '标的代码不能为空'
       });
     }
+
+    const normalizedDataType = normalizeDataType(dataType, period);
+    const instrumentType = instrumentTypeOverride || detectInstrumentType(symbol);
     
-    console.log(`🔄 同步K线数据: ${symbol}, ${period}`);
+    console.log(`🔄 同步K线数据: ${symbol}, ${period}, dataType=${normalizedDataType}, instrumentType=${instrumentType}`);
     
     // 调用Python脚本获取历史数据
     const pythonScript = path.join(__dirname, '../services/adataService.py');
@@ -112,7 +197,11 @@ router.post('/sync', authMiddleware, async (req, res) => {
             symbol,
             name,
             period,
-            result.data
+            result.data,
+            {
+              dataType: normalizedDataType,
+              instrumentType
+            }
           );
           
           res.json({
@@ -120,7 +209,9 @@ router.post('/sync', authMiddleware, async (req, res) => {
             message: '同步完成',
             data: {
               count: saveResult.count,
-              source: 'AData'
+              source: 'AData',
+              dataType: normalizedDataType,
+              instrumentType
             }
           });
         } else {

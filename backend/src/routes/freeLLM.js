@@ -5,9 +5,9 @@
 
 const express = require('express');
 const router = express.Router();
-const FreeLLMService = require('../services/llmService-free');
+// llmService-free was removed in S9 cleanup — reuse the stub LLMService
+const FreeLLMService = require('../services/llmService');
 
-// 创建免费LLM服务实例
 const freeLLMService = new FreeLLMService();
 
 /**

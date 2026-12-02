@@ -97,10 +97,6 @@ const KlineData = sequelize.define('KlineData', {
     },
     {
       fields: ['symbol', 'trade_date']
-    },
-    {
-      name: 'idx_kline_query',
-      fields: ['symbol', 'period', { attribute: 'trade_date', order: 'DESC' }]
     }
   ]
 });

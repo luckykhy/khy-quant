@@ -32,8 +32,8 @@ const dataSourceState = reactive({
       status: 'connected',
       successRate: 90,
       statusClass: 'source-connected',
-      description: 'AData数据源 - 提供A股市场数据',
-      enabled: false
+      description: 'AData Python finance library — comprehensive A-share data',
+      enabled: true
     },
     {
       key: 'akshare',
@@ -48,10 +48,10 @@ const dataSourceState = reactive({
       key: 'efinance',
       name: 'EFinance',
       status: 'connected',
-      successRate: 92,
+      successRate: 90,
       statusClass: 'source-connected',
-      description: 'EFinance数据源 - 东方财富金融数据',
-      enabled: false
+      description: 'EFinance - Eastmoney data interface',
+      enabled: true
     },
     {
       key: 'mock',
@@ -172,24 +172,42 @@ class DataSourceService {
       const sourceMap = {
         'AKShare': 'akshare',
         'AData': 'adata',
-        'EFinance': 'efinance',
         '增强模拟数据': 'mock',
         '模拟数据': 'mock',
-        '东方财富': 'efinance',
-        '新浪财经': 'sina',
-        '腾讯财经': 'tencent',
-        '网易财经': 'netease',
-        'Yahoo Finance': 'yahoo',
-        'Alpha Vantage': 'alphavantage'
+        'enhanced_mock': 'mock',
+        'mock': 'mock',
+        'akshare': 'akshare',
+        'adata': 'adata',
+        'efinance': 'efinance',
+        'EFinance': 'efinance'
       }
 
-      const sourceKey = sourceMap[sourceData.source] || 'mock'
+      // 精确匹配优先，否则用前缀匹配（兼容 'AKShare每日数据'、'AKShare缓存数据' 等变体）
+      let sourceKey = sourceMap[sourceData.source]
+      if (!sourceKey) {
+        const src = sourceData.source.toLowerCase()
+        if (src.startsWith('akshare')) sourceKey = 'akshare'
+        else if (src.startsWith('adata')) sourceKey = 'adata'
+        else if (src.startsWith('efinance')) sourceKey = 'efinance'
+        else sourceKey = 'mock'
+      }
       const sourceInfo = this.state.availableSources.find(s => s.key === sourceKey)
+
+      // 将后端原始 key 映射为友好显示名称
+      const displayNameMap = {
+        'enhanced_mock': '增强模拟数据',
+        'mock': '模拟数据',
+        'adata': 'AData',
+        'akshare': 'AKShare',
+        'efinance': 'EFinance',
+        'futures-tick': '期货Tick数据'
+      }
+      const displayName = displayNameMap[sourceData.source] || sourceData.source
 
       if (sourceInfo) {
         this.state.currentSource = {
           key: sourceKey,
-          name: sourceData.source,
+          name: displayName,
           status: 'connected',
           successRate: sourceInfo.successRate,
           responseTime: Math.floor(Math.random() * 200) + 50,

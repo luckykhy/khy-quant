@@ -454,7 +454,7 @@ const selectedResult = ref(null)
 
 // 计算属性
 const avgReturn = computed(() => {
-  if (displayResults.value.length === 0) return 0
+  if (!Array.isArray(displayResults.value) || displayResults.value.length === 0) return 0
   const total = displayResults.value.reduce((sum, item) => sum + (item.totalReturn || 0), 0)
   return (total / displayResults.value.length).toFixed(2)
 })
@@ -465,11 +465,12 @@ const avgReturnClass = computed(() => {
 })
 
 const winningStrategies = computed(() => {
+  if (!Array.isArray(displayResults.value)) return 0
   return displayResults.value.filter(item => (item.totalReturn || 0) > 0).length
 })
 
 const bestStrategy = computed(() => {
-  if (displayResults.value.length === 0) return null
+  if (!Array.isArray(displayResults.value) || displayResults.value.length === 0) return null
   return displayResults.value.reduce((best, current) => {
     return (current.totalReturn || 0) > (best.totalReturn || 0) ? current : best
   })
@@ -482,9 +483,9 @@ const isIndeterminate = computed(() => {
 })
 
 // 生命周期
-onMounted(() => {
-  // 🔥 从 strategyStore 加载回测结果
-  loadBacktestResults()
+onMounted(async () => {
+  // 🔥 从后端 API 加载回测结果
+  await loadBacktestResults()
   
   // 🔥 监听新的回测完成事件
   strategyStore.on('backtestCompleted', handleBacktestCompleted)
@@ -601,41 +602,46 @@ function renderMiniChart(resultId) {
 }
 
 // 加载回测结果
-function loadBacktestResults() {
+async function loadBacktestResults() {
   loading.value = true
-  
   try {
-    // 🔥 从 strategyStore 获取所有回测结果
-    const results = strategyStore.getAllBacktestResults()
+    // 优先从后端 API 拉取
+    const { default: request } = await import('@/utils/request')
+    const res = await request({ url: '/backtest', method: 'get', params: { page: 1, pageSize: 100 } })
+    let results = []
+    if (res?.success && Array.isArray(res.data?.list) && res.data.list.length > 0) {
+      // 将后端字段映射为前端展示字段
+      results = res.data.list.map(bt => ({
+        ...bt,
+        strategyName: bt.strategy?.name || bt.name,
+        strategyType: bt.strategy?.type || 'trend',
+        symbol: Array.isArray(bt.symbols) ? bt.symbols.join(',') : (bt.symbols || ''),
+        totalReturn: parseFloat(bt.totalReturn) || 0,
+        annualizedReturn: parseFloat(bt.annualizedReturn) || 0,
+        maxDrawdown: parseFloat(bt.maxDrawdown) || 0,
+        winRate: parseFloat(bt.winRate) || 0,
+        sharpeRatio: bt.results?.sharpeRatio || null,
+      }))
+    } else {
+      // 降级：从 strategyStore 内存取
+      const storeResults = strategyStore.getAllBacktestResults?.()
+      results = Array.isArray(storeResults) ? storeResults : []
+    }
+
+    // 确保 results 始终是数组
+    if (!Array.isArray(results)) {
+      results = []
+    }
     
-    console.log('📊 从 strategyStore 加载回测结果:', results.length, '条')
-    
-    // 确保每个结果都有有效的ID
-    const validResults = results.map((result, index) => {
-      if (!result.id || result.id === 'undefined' || result.id === 'null') {
-        result.id = `backtest_${Date.now()}_${index}`
-        console.log('🔧 修复缺失的ID:', result.id)
-      }
-      return result
-    })
-    
-    // 按创建时间排序（最新的在前面）
-    validResults.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    
-    displayResults.value = validResults
-    
+    results.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    displayResults.value = results
     console.log('✅ 回测结果加载完成:', displayResults.value.length, '条')
-    
-    // 延迟渲染图表
+
     nextTick(() => {
-      displayResults.value.forEach(result => {
-        renderMiniChart(result.id)
-      })
+      displayResults.value.forEach(result => renderMiniChart(result.id))
     })
-    
   } catch (error) {
     console.error('❌ 加载回测结果失败:', error)
-    ElMessage.error('加载回测结果失败')
     displayResults.value = []
   } finally {
     loading.value = false
@@ -747,7 +753,7 @@ function viewBacktestDetail(row) {
     // 跳转到回测详情页面，使用正确的路由路径
     router.push({
       name: 'BacktestDetail',
-      params: { id: row.id },
+      params: { id: String(row.id) },
       query: { 
         strategy: getDisplayStrategyName(row),
         symbol: row.symbol 
@@ -764,8 +770,8 @@ function viewBacktestDetail(row) {
 }
 
 // 刷新数据
-function refreshData() {
-  loadBacktestResults()
+async function refreshData() {
+  await loadBacktestResults()
 }
 
 // 批量选择处理
@@ -1244,7 +1250,7 @@ function getDisplayStrategyName(result) {
   padding: 24px;
   background: linear-gradient(to bottom, #1a1a1a, #0a0a0a);
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
@@ -1276,7 +1282,7 @@ function getDisplayStrategyName(result) {
   padding: 16px 20px;
   background: #1a1a1a;
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border-left: 4px solid #00aaff;
 }
 
@@ -1309,7 +1315,7 @@ function getDisplayStrategyName(result) {
 .stat-card {
   background: #1a1a1a;
   padding: 24px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   border: 1px solid #333;
   text-align: center;
@@ -1352,7 +1358,7 @@ function getDisplayStrategyName(result) {
 /* 结果卡片 */
 .result-card {
   background: #1a1a1a;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1552,7 +1558,7 @@ function getDisplayStrategyName(result) {
   background: rgba(0, 170, 255, 0.2);
   color: #00aaff;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: 12px;
   font-weight: 500;
   font-family: 'Consolas', 'Monaco', monospace;
@@ -1563,7 +1569,7 @@ function getDisplayStrategyName(result) {
   background: rgba(255, 255, 255, 0.1);
   color: #999;
   padding: 2px 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 11px;
   font-weight: 500;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1712,7 +1718,7 @@ function getDisplayStrategyName(result) {
 .mini-chart {
   height: 60px;
   background: #0a0a0a;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1724,7 +1730,7 @@ function getDisplayStrategyName(result) {
   text-align: center;
   padding: 80px 20px;
   background: #1a1a1a;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   border: 1px solid #333;
 }
@@ -1828,7 +1834,7 @@ function getDisplayStrategyName(result) {
 
 /* 加载状态 */
 .el-loading-mask {
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 /* 按钮样式 */
@@ -1839,13 +1845,13 @@ function getDisplayStrategyName(result) {
 
 /* 标签样式 */
 .el-tag {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-weight: 500;
 }
 
 /* 详细结果弹窗样式 */
 .detail-dialog :deep(.el-dialog) {
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 
@@ -1996,7 +2002,7 @@ function getDisplayStrategyName(result) {
 }
 
 :deep(.el-tag) {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* 滚动条样式 */
@@ -2023,7 +2029,7 @@ function getDisplayStrategyName(result) {
   padding: 20px 16px;
   background: #0a0a0a;
   border: 1px solid #333;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   transition: all 0.3s ease;
 }
 

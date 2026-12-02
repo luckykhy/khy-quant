@@ -1,0 +1,14 @@
+{
+  "lastCheckTime": "2026-05-05T16:56:39.201Z",
+  "currentVersion": "1.18.60",
+  "latestVersion": "1.18.60",
+  "updateHistory": [
+    {
+      "time": "2026-05-01T12:14:42.712Z",
+      "fromVersion": "1.18.58",
+      "toVersion": "1.18.59",
+      "duration": "7s",
+      "success": true
+    }
+  ]
+}

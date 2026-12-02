@@ -5,8 +5,9 @@ class WebSocketService {
   constructor() {
     this.ws = null
     this.reconnectAttempts = 0
-    this.maxReconnectAttempts = 5
-    this.reconnectInterval = 3000
+    this.maxReconnectAttempts = 12
+    this.baseReconnectInterval = 1000
+    this.maxReconnectInterval = 30000
     this.isConnected = false
     this.isAuthenticated = false
     this.messageHandlers = new Map()
@@ -75,10 +76,16 @@ class WebSocketService {
           // 自动重连
           if (this.reconnectAttempts < this.maxReconnectAttempts) {
             this.reconnectAttempts++
-            console.log(`尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`)
+            const exponentialDelay = Math.min(
+              this.baseReconnectInterval * (2 ** (this.reconnectAttempts - 1)),
+              this.maxReconnectInterval
+            )
+            const jitter = Math.floor(Math.random() * 500)
+            const delay = exponentialDelay + jitter
+            console.log(`尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})，${delay}ms后重试...`)
             setTimeout(() => {
               this.connect()
-            }, this.reconnectInterval)
+            }, delay)
           } else {
             console.log('WebSocket重连失败，已达到最大重连次数')
           }

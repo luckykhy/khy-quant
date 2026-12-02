@@ -190,7 +190,7 @@ watch(showSelector, (newVal) => {
   width: 100%;
   max-height: 70vh;
   background: white;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   display: flex;
   flex-direction: column;
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);

@@ -1,4 +1,5 @@
 // API配置 - 统一管理API基础URL
+import { getApiBaseUrl as getRuntimeApiBaseUrl } from '@/utils/connectionMode'
 
 /**
  * 获取API基础URL
@@ -6,10 +7,7 @@
  * 生产环境: 使用相对路径 /api
  */
 export function getApiBaseUrl() {
-  // 🔥 修复：统一使用相对路径 /api
-  // Vite开发服务器会自动代理 /api 请求到 http://localhost:3000
-  // 生产环境中，前端和后端在同一域名下，也使用 /api
-  return '/api'
+  return getRuntimeApiBaseUrl()
 }
 
 /**

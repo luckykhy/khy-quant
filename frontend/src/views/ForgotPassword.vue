@@ -267,7 +267,7 @@ const handleResetPassword = async () => {
   backdrop-filter: blur(10px);
   background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 

@@ -946,7 +946,7 @@ onMounted(() => {
 
 .overview-card {
   background: linear-gradient(135deg, #ffffff 0%, #f9fafb 100%);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 20px;
   display: flex;
   align-items: center;
@@ -964,7 +964,7 @@ onMounted(() => {
 .card-icon {
   width: 48px;
   height: 48px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1025,7 +1025,7 @@ onMounted(() => {
 /* 交易记录卡片 - 现代设计 */
 .trades-card-modern {
   background: #ffffff;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   overflow: hidden;
   border: 1px solid rgba(16, 185, 129, 0.1);

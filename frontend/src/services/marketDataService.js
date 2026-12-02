@@ -5,18 +5,31 @@
  */
 
 import axios from 'axios'
+import { getApiBaseUrl as getRuntimeApiBaseUrl } from '@/utils/connectionMode'
 
-const API_TIMEOUT = 5000 // 5秒超时
-const CACHE_MAX_AGE = 24 * 60 * 60 * 1000 // 24小时
+const API_TIMEOUT = 5000 // 5s timeout
+const CACHE_MAX_AGE = 24 * 60 * 60 * 1000 // 24h
+
+// In-flight request deduplication
+const inflightRequests = new Map()
+
+function deduplicatedFetch(key, fetchFn) {
+  if (inflightRequests.has(key)) {
+    return inflightRequests.get(key)
+  }
+  const promise = fetchFn().finally(() => {
+    inflightRequests.delete(key)
+  })
+  inflightRequests.set(key, promise)
+  return promise
+}
 
 /**
  * 获取API基础URL
  */
 function getApiBaseUrl() {
-  if (import.meta.env.MODE === 'production') {
-    return ''
-  }
-  return 'http://localhost:3000'
+  const apiBase = getRuntimeApiBaseUrl()
+  return apiBase.endsWith('/api') ? apiBase.slice(0, -4) : apiBase
 }
 
 /**
@@ -26,6 +39,7 @@ function getApiBaseUrl() {
  * @returns {Promise<Array>} 标的列表
  */
 export async function getInstrumentsList(type = 'stock', limit = 0) {
+  return deduplicatedFetch(`instruments_${type}_${limit}`, async () => {
   const cacheKey = `instruments_list_${type}`
   
   // 1. 从localStorage获取永久保存的标的列表
@@ -67,6 +81,7 @@ export async function getInstrumentsList(type = 'stock', limit = 0) {
   }
   
   return symbolsList
+  }) // end deduplicatedFetch
 }
 
 /**
@@ -246,7 +261,9 @@ function getDefaultSymbols(type) {
     ],
     futures: [
       { symbol: 'IF2403', name: '沪深300期货', basePrice: 4660 },
-      { symbol: 'IC2403', name: '中证500期货', basePrice: 5800 }
+      { symbol: 'IC2403', name: '中证500期货', basePrice: 5800 },
+      { symbol: 'rb_main', name: '螺纹钢主力', basePrice: 3380 },
+      { symbol: 'rb2510', name: '螺纹钢2510', basePrice: 3380 }
     ]
   }
   

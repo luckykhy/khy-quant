@@ -1,0 +1,14 @@
+{
+  "name": "khy-quant",
+  "version": "1.0.0",
+  "description": "KHY-Quant 量化交易系统",
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail -n backend,frontend -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cross-env PORT=3000 DB_TYPE=sqlite node backend/server.js",
+    "dev:frontend": "cd frontend && node node_modules/vite/bin/vite.js --host 0.0.0.0 --port 8080"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "cross-env": "^10.1.0"
+  }
+}

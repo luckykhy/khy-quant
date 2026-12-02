@@ -4,8 +4,10 @@ const { authMiddleware } = require('../middleware/auth');
 const tradingAgentsService = require('../services/tradingAgentsService');
 const LLMService = require('../services/llmService');
 const freeStockDataService = require('../services/freeStockDataService');
+const enhancedMockDataService = require('../services/enhancedMockDataService');
 const mlAgentService = require('../services/mlAgentService');
 const cache = require('../services/cacheService');
+const logger = require('../utils/logger');
 
 // 缓存时间配置（秒）
 const CACHE_TTL = {
@@ -13,6 +15,118 @@ const CACHE_TTL = {
   mlAnalysis: 10 * 60,    // ML分析结果：10分钟
   mlStatus: 60,           // ML状态：1分钟
 };
+
+function timeoutAfter(ms, message = '请求超时') {
+  return new Promise((_, reject) => {
+    setTimeout(() => reject(new Error(message)), ms);
+  });
+}
+
+const REQUIRED_AGENT_IDS = [
+  'market_analyst',
+  'technical_analyst',
+  'fundamental_analyst',
+  'news_analyst',
+  'risk_analyst',
+  'strategy_analyst'
+];
+
+const REQUIRED_AGENT_NAMES = {
+  market_analyst: '市场分析师',
+  technical_analyst: '技术分析师',
+  fundamental_analyst: '基本面分析师',
+  news_analyst: '新闻分析师',
+  risk_analyst: '风险分析师',
+  strategy_analyst: '策略分析师'
+};
+
+const REQUIRED_AGENT_ALGORITHMS = {
+  market_analyst: 'Random Forest',
+  technical_analyst: 'XGBoost',
+  fundamental_analyst: 'LightGBM',
+  news_analyst: 'Naive Bayes',
+  risk_analyst: 'Logistic Regression',
+  strategy_analyst: 'Deep Neural Network'
+};
+
+function ensureDetailedAgentResults(analysisData = {}, stockData = {}) {
+  const existing = Array.isArray(analysisData.agentResults) ? analysisData.agentResults : [];
+  const map = new Map(existing.map(item => [item.agentId, item]));
+  const missingAgents = [];
+
+  const agentResults = REQUIRED_AGENT_IDS.map((agentId) => {
+    const current = map.get(agentId) || {};
+    const predictionValue = Number(current.prediction);
+    const hasPrediction = Number.isFinite(predictionValue);
+
+    if (!hasPrediction) {
+      missingAgents.push(agentId);
+    }
+
+    const confidenceRaw = current.confidence ?? 0.7;
+    const confidence = hasPrediction
+      ? Math.min(Math.max(Number(confidenceRaw) || 0.7, 0), 1)
+      : 0;
+
+    return {
+      agentId,
+      agentName: current.agentName || REQUIRED_AGENT_NAMES[agentId],
+      algorithm: REQUIRED_AGENT_ALGORITHMS[agentId],
+      score: current.score || (confidence * 10).toFixed(1),
+      analysis: hasPrediction
+        ? (typeof current.analysis === 'string' && current.analysis.trim() ? current.analysis : '模型已返回预测值，但未提供详细分析文本。')
+        : '该智能体未返回有效模型结果，请检查模型文件和推理日志。',
+      keyFindings: Array.isArray(current.keyFindings) && current.keyFindings.length > 0
+        ? current.keyFindings
+        : (hasPrediction ? ['模型推理完成', '请结合风险控制执行', '建议人工复核关键点'] : ['模型结果缺失', '请检查模型训练状态', '建议稍后重试']),
+      prediction: hasPrediction ? predictionValue : null,
+      confidence,
+      sourceStatus: current.sourceStatus || (hasPrediction ? 'trained_model' : 'fallback_missing'),
+      modelFile: current.modelFile || null,
+      modelVariant: current.modelVariant || null
+    };
+  });
+
+  const validPredictionAgents = agentResults.filter(item => Number.isFinite(Number(item.prediction)));
+  const avgPrediction = validPredictionAgents.length > 0
+    ? validPredictionAgents.reduce((sum, item) => sum + Number(item.prediction), 0) / validPredictionAgents.length
+    : 0.5;
+  const avgConfidence = validPredictionAgents.length > 0
+    ? validPredictionAgents.reduce((sum, item) => sum + (Number(item.confidence) || 0), 0) / validPredictionAgents.length
+    : 0;
+
+  const fallbackRecommendation = avgPrediction > 0.6 ? '买入' : avgPrediction < 0.4 ? '卖出' : '持有';
+  const fallbackConfidence = Math.round(Math.min(Math.max(avgConfidence * 100, 0), 100));
+
+  let normalizedConfidence = Number(analysisData.confidence);
+  if (Number.isFinite(normalizedConfidence)) {
+    normalizedConfidence = normalizedConfidence <= 1
+      ? Math.round(Math.min(Math.max(normalizedConfidence * 100, 0), 100))
+      : Math.round(Math.min(Math.max(normalizedConfidence, 0), 100));
+  } else {
+    normalizedConfidence = fallbackConfidence;
+  }
+
+  return {
+    ...analysisData,
+    stockCode: analysisData.stockCode || stockData.stock_code || stockData.symbol || 'UNKNOWN',
+    recommendation: analysisData.recommendation || fallbackRecommendation,
+    confidence: normalizedConfidence,
+    agentResults,
+    predictionSource: analysisData.predictionSource || {
+      mode: missingAgents.length === 0 ? 'trained_model' : 'mixed',
+      modeText: missingAgents.length === 0 ? '真实训练模型' : '模型结果不完整',
+      hasFallback: missingAgents.length > 0,
+      trainedAgentCount: agentResults.length - missingAgents.length,
+      fallbackAgentCount: missingAgents.length,
+      missingAgents,
+      failedAgents: [],
+      message: missingAgents.length === 0
+        ? '本次结果全部来自真实训练模型'
+        : `有 ${missingAgents.length} 个智能体未返回有效模型结果`
+    }
+  };
+}
 
 // 获取系统状态（无需认证）
 router.get('/status', async (req, res) => {
@@ -181,18 +295,36 @@ router.post('/analyze', async (req, res) => {
       });
     }
 
-    console.log(`🤖 TradingAgents分析请求: ${symbol} (ML模式: ${useML}, 强制LLM: ${forceLLM})`);
+    logger.info('TradingAgents analyze request', { symbol, useML, forceLLM });
+    console.log('[analyze] 收到请求:', { symbol, useML, forceLLM, useMLType: typeof useML });
+
+    let mlFailure = null;
 
     // 优先使用ML模型（除非用户强制使用LLM）
-    if (useML && !forceLLM) {
+    const shouldUseML = useML !== false && !forceLLM;
+    logger.info('analyze shouldUseML check', { shouldUseML, useML, forceLLM, symbol });
+    if (shouldUseML) {
       try {
         // 🔴 检查 ML 分析缓存
         const enabledAgents = context.enabledAgents || null;
         const cacheKey = 'ml:analysis:' + symbol + ':' + (enabledAgents ? enabledAgents.sort().join(',') : 'all');
         const cached = await cache.get(cacheKey);
         if (cached) {
-          console.log(`⚡ 命中缓存: ${symbol}`);
-          return res.json({ ...cached, fromCache: true });
+          logger.info('TradingAgents cache hit', { symbol });
+          const normalizedCachedData = ensureDetailedAgentResults(cached.data || {}, { stock_code: symbol });
+          return res.json({
+            ...cached,
+            data: normalizedCachedData,
+            agentCount: normalizedCachedData.agentResults.length,
+            fromCache: true,
+            predictionSource: normalizedCachedData.predictionSource || {
+              mode: 'unknown',
+              modeText: '未知来源',
+              hasFallback: true,
+              trainedAgentCount: 0,
+              fallbackAgentCount: 0
+            }
+          });
         }
 
         // 🔴 检查股票数据缓存
@@ -200,10 +332,23 @@ router.post('/analyze', async (req, res) => {
         const stockCacheKey = 'stock:data:' + symbol;
         const cachedStock = await cache.get(stockCacheKey);
         if (cachedStock) {
-          console.log(`⚡ 股票数据命中缓存: ${symbol}`);
+          logger.info('TradingAgents stock cache hit', { symbol });
           stockData = cachedStock;
         } else {
-          stockData = await freeStockDataService.getStockData(symbol);
+          // 尝试获取真实数据，失败则降级为模拟数据
+          try {
+            const realDataPromise = freeStockDataService.getStockData(symbol);
+            const timeoutPromise = timeoutAfter(
+              parseInt(process.env.TRADING_AGENT_STOCK_TIMEOUT_MS || '10000', 10),
+              '获取股票数据超时'
+            );
+            stockData = await Promise.race([realDataPromise, timeoutPromise]);
+            console.log('[ML] 真实股票数据获取成功:', symbol);
+          } catch (stockErr) {
+            console.log('[ML降级] 真实数据获取失败，使用模拟数据:', stockErr.message);
+            const mockRows = enhancedMockDataService.generateEnhancedKLineData({ symbol, period: 'daily', limit: 300 });
+            stockData = { symbol, name: symbol, kline: mockRows, source: 'enhanced_mock', isMock: true };
+          }
           await cache.set(stockCacheKey, stockData, CACHE_TTL.stockData);
         }
 
@@ -211,22 +356,33 @@ router.post('/analyze', async (req, res) => {
         stockData.stock_code = symbol;
         
         // 使用ML模型预测
-        const mlPredictions = await mlAgentService.predictAll(stockData, enabledAgents);
+        const mlPredictions = await Promise.race([
+          mlAgentService.predictAll(stockData, enabledAgents),
+          timeoutAfter(parseInt(process.env.TRADING_AGENT_ML_TIMEOUT_MS || '20000', 10), 'ML分析超时')
+        ]);
         
-        // 格式化预测结果
+        // 格式化预测结果并强制补全 6 个详细智能体结果
         const formattedResult = mlAgentService.formatPredictions(mlPredictions, symbol, stockData);
-        
-        const agentCount = Object.keys(mlPredictions).length;
-        console.log(`✅ ML模型分析完成: ${symbol} (${agentCount}个智能体，本地模型，无需Token)`);
+        const completedResult = ensureDetailedAgentResults(formattedResult, stockData);
+
+        const agentCount = completedResult.agentResults.length;
+        logger.info('TradingAgents ML completed', { symbol, agentCount });
         
         const response = {
           success: true,
-          data: formattedResult,
+          data: completedResult,
           message: `ML智能体分析完成 (${agentCount}个智能体)`,
           isMLPowered: true,
           mode: 'local-ml',
           tokenUsed: false,
-          agentCount: agentCount
+          agentCount: agentCount,
+          predictionSource: completedResult.predictionSource || {
+            mode: 'trained_model',
+            modeText: '真实训练模型',
+            hasFallback: false,
+            trainedAgentCount: agentCount,
+            fallbackAgentCount: 0
+          }
         };
 
         // 🔴 缓存 ML 分析结果
@@ -235,17 +391,28 @@ router.post('/analyze', async (req, res) => {
         return res.json(response);
         
       } catch (mlError) {
-        console.error('⚠️ ML模型分析失败，回退到LLM分析:', mlError.message);
+        mlFailure = {
+          code: mlError?.code || 'ML_ANALYSIS_FAILED',
+          message: mlError?.message || '本地模型分析失败'
+        };
+        logger.warn('ML analysis failed, fallback to LLM', {
+          symbol,
+          error: mlFailure.message,
+          code: mlFailure.code
+        });
       }
     }
 
     // 执行多智能体分析（LLM模式 - 需要Token）
-    console.log('⚠️ 使用在线LLM分析（将消耗Token）');
-    const analysis = await tradingAgentsService.executeMultiAgentAnalysis(symbol, {
-      ...context,
-      userId: req.user?.id || 'test_user',
-      userRole: req.user?.role || 'user'
-    });
+    logger.warn('Using LLM fallback mode for TradingAgents', { symbol });
+    const analysis = await Promise.race([
+      tradingAgentsService.executeMultiAgentAnalysis(symbol, {
+        ...context,
+        userId: req.user?.id || 'test_user',
+        userRole: req.user?.role || 'user'
+      }),
+      timeoutAfter(parseInt(process.env.TRADING_AGENT_ANALYZE_TIMEOUT_MS || '30000', 10), '智能体分析超时')
+    ]);
 
     res.json({
       success: true,
@@ -253,15 +420,46 @@ router.post('/analyze', async (req, res) => {
       message: 'TradingAgents分析完成 (在线LLM)',
       isMLPowered: false,
       mode: 'online-llm',
-      tokenUsed: true
+      tokenUsed: true,
+      mlFailure: mlFailure || undefined,
+      predictionSource: {
+        mode: 'fallback_llm',
+        modeText: '在线LLM兜底',
+        hasFallback: true,
+        trainedAgentCount: 0,
+        fallbackAgentCount: 1,
+        errorCode: mlFailure?.code || null,
+        fallbackReason: mlFailure?.message || null,
+        message: mlFailure?.message
+          ? `本次未使用本地训练模型，原因：${mlFailure.message}`
+          : '本次未使用本地训练模型，已切换在线LLM'
+      }
     });
 
   } catch (error) {
-    console.error('TradingAgents分析错误:', error);
-    res.status(500).json({
-      success: false,
-      message: 'TradingAgents分析失败',
-      error: error.message
+    logger.error('TradingAgents analyze failed', { error: error.message, stack: error.stack });
+    // Never leave frontend hanging: always return fallback result.
+    const fallback = tradingAgentsService.getFallbackAnalysis
+      ? tradingAgentsService.getFallbackAnalysis(req.body?.symbol || 'UNKNOWN')
+      : {
+          symbol: req.body?.symbol || 'UNKNOWN',
+          finalDecision: { action: 'HOLD', confidence: 0.4, reasoning: '系统繁忙，已返回兜底结果' },
+          status: 'fallback'
+        };
+
+    res.status(200).json({
+      success: true,
+      data: fallback,
+      message: '分析服务繁忙，已返回兜底结果',
+      isFallback: true,
+      predictionSource: {
+        mode: 'fallback_rule',
+        modeText: '系统兜底结果',
+        hasFallback: true,
+        trainedAgentCount: 0,
+        fallbackAgentCount: 1,
+        message: '模型服务不可用，已返回兜底分析'
+      }
     });
   }
 });
@@ -393,8 +591,29 @@ router.get('/stock-data/:symbol', async (req, res) => {
     res.json({ success: true, data, message: '获取股票数据成功' });
 
   } catch (error) {
-    console.error('获取股票数据失败:', error);
-    res.status(500).json({ success: false, message: '获取股票数据失败', error: error.message });
+    console.error('AKShare stock data failed, falling back to mock:', error.message);
+    // Fallback: generate enhanced mock data so the chart is never blank
+    try {
+      const { symbol } = req.params;
+      const mockRows = enhancedMockDataService.generateEnhancedKLineData({
+        symbol,
+        period: 'daily',
+        limit: 1000
+      });
+      const mockData = {
+        kline: mockRows,
+        source: 'enhanced_mock',
+        name: symbol,
+        isMock: true
+      };
+      // Cache mock data too
+      const cacheKey = 'stock:data:' + symbol;
+      await cache.set(cacheKey, mockData, CACHE_TTL.stockData).catch(() => {});
+      res.json({ success: true, data: mockData, message: 'Using mock data (real source unavailable)', isMock: true });
+    } catch (mockError) {
+      console.error('Mock data also failed:', mockError);
+      res.status(500).json({ success: false, message: 'Failed to get stock data', error: error.message });
+    }
   }
 });
 
@@ -423,6 +642,7 @@ router.post('/test-ml', async (req, res) => {
       modelStatus: modelStatus,
       predictions: predictions,
       formattedResult: formattedResult,
+      predictionSource: formattedResult?.predictionSource || null,
       message: 'ML模型测试完成'
     });
     
@@ -448,6 +668,7 @@ router.get('/ml-status', async (req, res) => {
     }
 
     const modelStatus = mlAgentService.checkModelsExist();
+    const modelManifest = mlAgentService.getModelManifest();
     const agentConfig = mlAgentService.getAgentConfig();
     const enabledAgents = mlAgentService.getEnabledAgents();
     
@@ -459,6 +680,7 @@ router.get('/ml-status', async (req, res) => {
       success: true,
       data: {
         modelStatus: modelStatus,
+        modelManifest,
         agentConfig: agentConfig,
         enabledAgents: enabledAgents,
         totalModels: totalModels,
@@ -479,6 +701,58 @@ router.get('/ml-status', async (req, res) => {
     res.status(500).json({
       success: false,
       message: '获取ML状态失败',
+      error: error.message
+    });
+  }
+});
+
+// 获取模型文件详情（无需认证）
+router.get('/models/files', async (req, res) => {
+  try {
+    const modelManifest = mlAgentService.getModelManifest();
+    res.json({
+      success: true,
+      data: {
+        modelManifest
+      }
+    });
+  } catch (error) {
+    console.error('获取模型文件详情失败:', error);
+    res.status(500).json({
+      success: false,
+      message: '获取模型文件详情失败',
+      error: error.message
+    });
+  }
+});
+
+// 刷新模型文件（可选：从外部目录导入）
+router.post('/models/refresh', async (req, res) => {
+  try {
+    const {
+      sourceDir = null,
+      preferDistilled = true
+    } = req.body || {};
+
+    const result = mlAgentService.refreshModelFiles({
+      sourceDir,
+      preferDistilled
+    });
+
+    // 清理缓存，确保立刻使用新模型
+    await cache.clearByPrefix('ml:analysis:');
+    await cache.del('ml:status');
+
+    res.json({
+      success: true,
+      data: result,
+      message: '模型文件已刷新'
+    });
+  } catch (error) {
+    console.error('刷新模型文件失败:', error);
+    res.status(400).json({
+      success: false,
+      message: '刷新模型文件失败',
       error: error.message
     });
   }
@@ -587,6 +861,44 @@ router.get('/ml-agents/config', async (req, res) => {
       message: '获取智能体配置失败',
       error: error.message
     });
+  }
+});
+
+// Trigger model retraining (no auth for now - admin feature)
+router.post('/retrain', async (req, res) => {
+  try {
+    const { days = 365, forceCollect = false, distillationRounds = 3, skipDistill = false } = req.body;
+
+    console.log(`🔄 Triggering model retraining: days=${days}, forceCollect=${forceCollect}`);
+
+    const result = mlAgentService.retrain({ days, forceCollect, distillationRounds, skipDistill });
+
+    if (!result.success) {
+      return res.status(409).json(result);
+    }
+
+    // Clear ML cache so new models are used
+    await cache.clearByPrefix('ml:analysis:');
+    await cache.del('ml:status');
+
+    res.json({
+      success: true,
+      data: result.job,
+      message: 'Model retraining started'
+    });
+  } catch (error) {
+    console.error('Retrain trigger failed:', error);
+    res.status(500).json({ success: false, message: 'Failed to start retraining', error: error.message });
+  }
+});
+
+// Get retraining status
+router.get('/retrain-status', async (req, res) => {
+  try {
+    const status = mlAgentService.getRetrainStatus();
+    res.json({ success: true, data: status });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to get retrain status', error: error.message });
   }
 });
 

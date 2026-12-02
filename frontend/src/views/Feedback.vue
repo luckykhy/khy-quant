@@ -274,9 +274,8 @@ onMounted(() => {
 
 <style scoped>
 .feedback-page {
-  padding: 20px;
-  max-width: 1200px;
-  margin: 0 auto;
+  padding: var(--content-padding);
+  width: 100%;
 }
 
 .page-header {
@@ -354,7 +353,7 @@ onMounted(() => {
 .feedback-reply {
   background: #f0f9ff;
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border-left: 3px solid #3b82f6;
   margin-top: 10px;
 }
@@ -412,12 +411,12 @@ onMounted(() => {
 
 .feedback-list::-webkit-scrollbar-track {
   background: #f1f1f1;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .feedback-list::-webkit-scrollbar-thumb {
   background: #c1c1c1;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .feedback-list::-webkit-scrollbar-thumb:hover {

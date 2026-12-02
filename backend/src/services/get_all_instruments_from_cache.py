@@ -49,6 +49,9 @@ BUILTIN = [
     {'code':'600030','name':'中信证券',  'type':'stock','market':'SH','category':'股票'},
     {'code':'601398','name':'工商银行',  'type':'stock','market':'SH','category':'股票'},
     {'code':'601939','name':'建设银行',  'type':'stock','market':'SH','category':'股票'},
+    {'code':'IF2406','name':'沪深300股指期货', 'type':'futures','market':'CFFEX','category':'期货'},
+    {'code':'IC2406','name':'中证500股指期货', 'type':'futures','market':'CFFEX','category':'期货'},
+    {'code':'rb2410','name':'螺纹钢主力合约',   'type':'futures','market':'SHFE','category':'期货'},
 ]
 
 def load_from_cache():
@@ -142,10 +145,10 @@ try:
             fetched = []
 
         if fetched:
-            # 追加内置指数
+            # 追加内置指数和期货标的
             existing = {i['code'] for i in fetched}
             for item in BUILTIN:
-                if item['type'] == 'index' and item['code'] not in existing:
+                if item['type'] in ('index', 'futures') and item['code'] not in existing:
                     fetched.append({**item, 'symbol': item['code']})
             instruments = fetched
         else:
@@ -156,11 +159,12 @@ try:
 
     stocks  = [i for i in instruments if i.get('type') == 'stock']
     indices = [i for i in instruments if i.get('type') == 'index']
+    futures = [i for i in instruments if i.get('type') == 'futures']
 
     print(json.dumps({
         'success': True,
         'data': instruments,
-        'stats': {'total': len(instruments), 'stocks': len(stocks), 'indices': len(indices)}
+        'stats': {'total': len(instruments), 'stocks': len(stocks), 'indices': len(indices), 'futures': len(futures)}
     }, ensure_ascii=False))
 
 except Exception as e:

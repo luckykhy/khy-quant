@@ -13,8 +13,19 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import App from './App.vue'
 import router from './router'
 import websocketService from './services/websocketService'
+import { ElMessage } from 'element-plus'
+import { getFriendlyErrorMessage } from './utils/errorMessage'
+import { Capacitor } from '@capacitor/core'
+import { SplashScreen } from '@capacitor/splash-screen'
 
-// 🔥 屏蔽浏览器扩展的 runtime.lastError 警告
+// 生产环境移除调试日志，保留错误日志
+if (import.meta.env.PROD) {
+  console.log = () => {}
+  console.info = () => {}
+  console.debug = () => {}
+}
+
+// 屏蔽浏览器扩展噪声日志
 const originalError = console.error
 console.error = (...args) => {
   // 过滤掉 "Unchecked runtime.lastError" 错误
@@ -34,6 +45,8 @@ import './styles/theme.css'
 import './styles/mobile.css'
 // 引入移动端滚动优化样式
 import './styles/mobile-scroll.css'
+// Responsive breakpoint overrides
+import './styles/responsive.css'
 
 // 🔧 引入网络监控和请求拦截器 (暂时禁用,可能导致加载问题)
 // import networkMonitor from './utils/networkMonitor'
@@ -57,6 +70,27 @@ app.config.errorHandler = (err, instance, info) => {
   if (err && err.message && err.message.includes('getBoundingClientRect is not a function')) {
     // 这是 Element Plus 的已知问题,不影响核心功能,可以忽略
     // 如需修复,请升级 Element Plus 到最新版本
+    return
+  }
+  
+  // 捕获 "reduce is not a function" 错误
+  if (err && err.message && err.message.includes('reduce is not a function')) {
+    console.error('❌❌❌ [Global Error Handler] Caught "reduce is not a function" error:')
+    console.error('  消息:', err.message)
+    console.error('  组件:', instance?.$options?.name || 'Unknown')
+    console.error('  信息:', info)
+    console.error('  堆栈:', err.stack)
+    console.error('  时间:', new Date().toISOString())
+    
+    // 在开发模式下显示详细错误
+    if (import.meta.env.DEV) {
+      console.error('🔍 错误详情:', {
+        error: err,
+        component: instance,
+        errorInfo: info
+      })
+    }
+    // 不显示错误提示，让页面继续运行
     return
   }
   
@@ -101,7 +135,20 @@ app.config.errorHandler = (err, instance, info) => {
       console.error('🔍 错误详情:', JSON.stringify(errorDetails, null, 2))
     }
   }
+
+  ElMessage.error(getFriendlyErrorMessage(err, '页面发生异常，请稍后重试'))
 }
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event?.reason
+  console.error('未处理的Promise异常:', reason)
+  ElMessage.error(getFriendlyErrorMessage(reason, '请求异常，请稍后重试'))
+})
+
+window.addEventListener('error', (event) => {
+  const err = event?.error || new Error(event?.message || '未知错误')
+  console.error('全局运行时错误:', err)
+})
 
 // 🔥 添加全局警告处理器（开发模式）
 if (import.meta.env.DEV) {
@@ -142,3 +189,13 @@ router.afterEach((to, from) => {
 })
 
 app.mount('#app')
+
+if (Capacitor.isNativePlatform()) {
+  const hideNativeSplash = () => {
+    SplashScreen.hide().catch(() => {})
+  }
+
+  window.addEventListener('khy-app-ready', hideNativeSplash, { once: true })
+  // 兜底：避免异常导致原生启动页不消失
+  setTimeout(hideNativeSplash, 8000)
+}

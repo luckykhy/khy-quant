@@ -57,6 +57,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { createChart, ColorType } from 'lightweight-charts'
+import { itemToUnixSeconds } from '@/utils/tvTime'
 import { TrendCharts } from '@element-plus/icons-vue'
 
 const props = defineProps({
@@ -235,19 +236,17 @@ function updateChart() {
     const klineData = props.data.kline
     
     // 转换数据格式为 lightweight-charts 格式
-    const candleData = klineData.map(item => ({
-      time: Math.floor(item.timestamp / 1000), // lightweight-charts 需要秒级时间戳
-      open: item.open,
-      high: item.high,
-      low: item.low,
-      close: item.close
-    }))
+    const candleData = klineData.map(item => {
+      const time = itemToUnixSeconds(item)
+      if (!time) return null
+      return { time, open: item.open, high: item.high, low: item.low, close: item.close }
+    }).filter(Boolean)
 
-    const volumeData = klineData.map(item => ({
-      time: Math.floor(item.timestamp / 1000),
-      value: item.volume,
-      color: item.close >= item.open ? '#ef535080' : '#26a69a80'
-    }))
+    const volumeData = klineData.map(item => {
+      const time = itemToUnixSeconds(item)
+      if (!time) return null
+      return { time, value: item.volume, color: item.close >= item.open ? '#ef535080' : '#26a69a80' }
+    }).filter(Boolean)
 
     // 更新K线数据
     candlestickSeries.value.setData(candleData)
@@ -321,11 +320,10 @@ function updateMovingAverages() {
         if (value === '-' || value === null || value === undefined || isNaN(value)) {
           return null
         }
-        const timestamp = props.data.kline[index]?.timestamp
-        if (!timestamp) return null
-        
+        const time = itemToUnixSeconds(props.data.kline[index])
+        if (!time) return null
         return {
-          time: Math.floor(timestamp / 1000),
+          time,
           value: typeof value === 'number' ? value : parseFloat(value)
         }
       }).filter(item => item !== null)
@@ -601,7 +599,7 @@ function handleResize() {
   color: #409eff;
   padding: 4px 12px;
   background: rgba(64, 158, 255, 0.1);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
 .chart-controls {

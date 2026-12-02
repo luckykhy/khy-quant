@@ -51,11 +51,12 @@
         <!-- 周期选择 -->
         <div class="period-selector">
           <el-radio-group v-model="selectedPeriod" @change="onPeriodChange" size="small">
-            <el-radio-button label="1m">1分</el-radio-button>
-            <el-radio-button label="5m">5分</el-radio-button>
-            <el-radio-button label="15m">15分</el-radio-button>
-            <el-radio-button label="30m">30分</el-radio-button>
-            <el-radio-button label="1h">1小时</el-radio-button>
+            <!-- 非日线周期暂时隐藏 -->
+            <!-- <el-radio-button label="1m">1分</el-radio-button> -->
+            <!-- <el-radio-button label="5m">5分</el-radio-button> -->
+            <!-- <el-radio-button label="15m">15分</el-radio-button> -->
+            <!-- <el-radio-button label="30m">30分</el-radio-button> -->
+            <!-- <el-radio-button label="1h">1小时</el-radio-button> -->
             <el-radio-button label="1d">日线</el-radio-button>
           </el-radio-group>
         </div>
@@ -415,6 +416,7 @@ import { createChart, ColorType } from 'lightweight-charts'
 import { TrendCharts, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useStrategyStore } from '@/stores/strategyStore'
+import { itemToUnixSeconds } from '@/utils/tvTime'
 
 const props = defineProps({
   height: {
@@ -447,9 +449,9 @@ const strategyStore = useStrategyStore()
 // 响应式数据
 const selectedContract = ref(props.symbol)
 const selectedPeriod = ref('1d')
-const currentPrice = ref(4200.26)
+const currentPrice = ref(4660.26)
 const priceChange = ref(5.11)
-const priceChangePercent = ref(0.12)
+const priceChangePercent = ref(0.11)
 const enabledIndicators = ref(['MA5', 'MA10', 'MA20'])
 const loadingSignals = ref(false)
 const signals = ref([...props.signals])
@@ -528,28 +530,28 @@ const latestSignal = computed(() => {
 
 // 五档行情数据
 const sellOrders = ref([
-  { price: 4205.50, volume: 1200 },
-  { price: 4204.49, volume: 800 },
-  { price: 4203.48, volume: 1500 },
-  { price: 4202.47, volume: 900 },
-  { price: 4201.46, volume: 1100 }
+  { price: 4665.50, volume: 1200 },
+  { price: 4664.30, volume: 800 },
+  { price: 4663.10, volume: 1500 },
+  { price: 4662.00, volume: 900 },
+  { price: 4661.20, volume: 1100 }
 ])
 
 const buyOrders = ref([
-  { price: 4199.44, volume: 1300 },
-  { price: 4198.43, volume: 950 },
-  { price: 4197.42, volume: 1600 },
-  { price: 4196.41, volume: 750 },
-  { price: 4195.40, volume: 1200 }
+  { price: 4659.80, volume: 1300 },
+  { price: 4658.60, volume: 950 },
+  { price: 4657.40, volume: 1600 },
+  { price: 4656.20, volume: 750 },
+  { price: 4655.00, volume: 1200 }
 ])
 
 // 成交明细
 const recentTrades = ref([
-  { id: 1, time: '14:35:23', price: 4200.26, volume: 100, direction: 'up' },
-  { id: 2, time: '14:35:20', price: 4199.44, volume: 200, direction: 'down' },
-  { id: 3, time: '14:35:18', price: 4200.45, volume: 150, direction: 'up' },
-  { id: 4, time: '14:35:15', price: 4199.43, volume: 300, direction: 'down' },
-  { id: 5, time: '14:35:12', price: 4200.44, volume: 180, direction: 'up' }
+  { id: 1, time: '14:35:23', price: 4660.26, volume: 100, direction: 'up' },
+  { id: 2, time: '14:35:20', price: 4659.44, volume: 200, direction: 'down' },
+  { id: 3, time: '14:35:18', price: 4660.45, volume: 150, direction: 'up' },
+  { id: 4, time: '14:35:15', price: 4659.43, volume: 300, direction: 'down' },
+  { id: 5, time: '14:35:12', price: 4660.44, volume: 180, direction: 'up' }
 ])
 
 // 下单相关
@@ -755,15 +757,17 @@ function generateKlineData(contract, period) {
 
 function getBasePrice(contract) {
   const priceMap = {
-    'sh000300': 4200,
-    'IF2609': 4648,
-    'IC2609': 5200,
-    'IH2609': 2800,
-    'CU2609': 75000,
-    'sh600519': 1800,
-    'sz000001': 12.5
+    'sh000300': 4660, '000300': 4660, 'sh000001': 3350, '000001': 3350,
+    'sz399001': 10800, '399001': 10800, 'sz399006': 2100, '399006': 2100,
+    'IF2609': 4648, 'IC2609': 5200, 'IH2609': 2800, 'CU2609': 75000,
+    'sh600519': 1680, '600519': 1680, 'sh600036': 38, '600036': 38,
+    'sz000001': 11, 'sz000858': 148, '000858': 148,
+    'sh600000': 7.8, '600000': 7.8, 'sh601318': 52, '601318': 52,
+    'sz002594': 280, '002594': 280, 'sz000002': 8.5, '000002': 8.5,
+    'rb_main': 3380, 'rb2510': 3380,
   }
-  return priceMap[contract] || 100
+  const clean = contract ? contract.replace(/^(sh|sz)/i, '') : ''
+  return priceMap[contract] || priceMap[clean] || 50
 }
 
 function getPeriodSeconds(period) {
@@ -781,18 +785,18 @@ function getPeriodSeconds(period) {
 function updateChartData(klineData) {
   // 转换数据格式为 lightweight-charts 格式
   const candleData = klineData.map(item => ({
-    time: Math.floor((item.timestamp || item.time) / 1000),
+    time: itemToUnixSeconds(item),
     open: item.open,
     high: item.high,
     low: item.low,
     close: item.close
-  }))
+  })).filter(d => !isNaN(d.time))
 
   const volumeData = klineData.map(item => ({
-    time: Math.floor((item.timestamp || item.time) / 1000),
+    time: itemToUnixSeconds(item),
     value: item.volume,
     color: item.close >= item.open ? '#26a69a80' : '#ef535080'
-  }))
+  })).filter(d => !isNaN(d.time))
 
   // 更新K线数据
   candlestickSeries.value.setData(candleData)

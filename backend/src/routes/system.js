@@ -88,4 +88,72 @@ router.get('/network-info', (req, res) => {
   }
 });
 
+/**
+ * GET /api/system/data-status
+ * Returns current network mode, data source availability, and cache stats.
+ */
+router.get('/data-status', async (req, res) => {
+  try {
+    const networkDetector = require('../services/networkDetector');
+    const sqliteBackupService = require('../services/sqliteBackupService');
+    const cacheService = require('../services/cacheService');
+
+    let dbConnected = false;
+    try {
+      const { sequelize } = require('../config/database');
+      await sequelize.authenticate();
+      dbConnected = true;
+    } catch { /* ignore */ }
+
+    let cacheStats = { type: 'unknown' };
+    try {
+      cacheStats = await cacheService.getStats();
+    } catch { /* ignore */ }
+
+    res.json({
+      success: true,
+      data: {
+        networkMode: networkDetector.getDataMode(),
+        isOnline: networkDetector.isOnline(),
+        database: {
+          postgres: dbConnected ? 'connected' : 'disconnected',
+          sqlite: sqliteBackupService.isAvailable() ? 'available' : 'unavailable',
+          primaryMode: process.env.DB_TYPE === 'sqlite' ? 'sqlite' : 'postgres',
+        },
+        cache: cacheStats,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * GET /api/system/data-sources/test
+ * Tests connectivity to all alternative financial data APIs.
+ */
+router.get('/data-sources/test', async (req, res) => {
+  try {
+    const altDataService = require('../services/alternativeDataService');
+    const results = await altDataService.testConnectivity();
+    const accessible = Object.entries(results)
+      .filter(([, v]) => v.accessible)
+      .map(([k]) => k);
+
+    res.json({
+      success: true,
+      data: {
+        results,
+        accessibleSources: accessible,
+        totalTested: Object.keys(results).length,
+        totalAccessible: accessible.length,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 module.exports = router;

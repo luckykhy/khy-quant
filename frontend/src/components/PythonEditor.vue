@@ -24,21 +24,41 @@
     </div>
 
     <!-- 语法错误提示 -->
-    <el-alert 
-      v-if="syntaxErrors.length > 0" 
-      type="error" 
+    <el-alert
+      v-if="syntaxErrors.filter(e => e.type === 'error').length > 0"
+      type="error"
       :closable="false"
       style="margin-bottom: 10px;"
     >
       <template #title>
         <div style="font-size: 12px;">
-          <strong>语法错误 ({{ syntaxErrors.length }}个)：</strong>
+          <strong>Syntax errors ({{ syntaxErrors.filter(e => e.type === 'error').length }}):</strong>
         </div>
       </template>
       <div style="font-size: 12px; margin-top: 8px;">
-        <div v-for="(error, index) in syntaxErrors" :key="index" style="margin: 4px 0;">
+        <div v-for="(error, index) in syntaxErrors.filter(e => e.type === 'error')" :key="'err-'+index" style="margin: 4px 0;">
           <el-icon><WarningFilled /></el-icon>
-          第{{ error.line }}行: {{ error.message }}
+          <span v-if="error.line > 0">Line {{ error.line }}: </span>
+          <strong>{{ error.message }}</strong>
+          <pre v-if="error.code && error.code !== 'global'" style="background: rgba(255,255,255,0.15); padding: 4px 8px; border-radius: 3px; margin: 4px 0 0 20px; font-size: 11px; white-space: pre-wrap;">{{ error.code }}</pre>
+        </div>
+      </div>
+    </el-alert>
+
+    <el-alert
+      v-if="syntaxErrors.filter(e => e.type === 'warning').length > 0"
+      type="warning"
+      :closable="true"
+      style="margin-bottom: 10px;"
+    >
+      <template #title>
+        <div style="font-size: 12px;">
+          <strong>Warnings ({{ syntaxErrors.filter(e => e.type === 'warning').length }}):</strong>
+        </div>
+      </template>
+      <div style="font-size: 12px; margin-top: 8px;">
+        <div v-for="(error, index) in syntaxErrors.filter(e => e.type === 'warning')" :key="'warn-'+index" style="margin: 4px 0;">
+          Line {{ error.line }}: {{ error.message }}
           <code style="background: rgba(255,255,255,0.2); padding: 2px 6px; border-radius: 3px; margin-left: 8px;">
             {{ error.code }}
           </code>
@@ -83,6 +103,7 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { MagicStick, Check, WarningFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { getApiBaseUrl } from '@/config/api'
 
 const props = defineProps({
   modelValue: {
@@ -284,47 +305,94 @@ function formatCode() {
 
 function validateCode() {
   validating.value = true
-  try {
-    validateSyntax()
-    if (syntaxErrors.value.length === 0) {
-      ElMessage.success('语法验证通过')
-    } else {
-      ElMessage.warning(`发现 ${syntaxErrors.value.length} 个语法错误`)
-    }
-  } finally {
+  validateSyntaxWithBackend().finally(() => {
     validating.value = false
-  }
+  })
 }
 
-function validateSyntax() {
-  const errors = []
-  
+async function validateSyntaxWithBackend() {
   if (!localCode.value) {
     syntaxErrors.value = []
     emit('validate', { valid: true, errors: [] })
     return
   }
-  
+
+  // First do local checks
+  const localErrors = validateSyntaxLocal()
+
+  // Then try backend Python syntax check
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/strategy/validate-python`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: localCode.value })
+    })
+    const data = await response.json()
+    if (data.success && data.errors && data.errors.length > 0) {
+      // Backend found real Python syntax errors
+      const backendErrors = data.errors.map(err => ({
+        line: err.line || 0,
+        message: err.message || 'Syntax error',
+        code: err.code || '',
+        type: 'error'
+      }))
+      syntaxErrors.value = [...backendErrors, ...localErrors.filter(e => e.type === 'warning')]
+    } else if (data.success && (!data.errors || data.errors.length === 0)) {
+      // Backend says code is valid - only show local warnings
+      syntaxErrors.value = localErrors
+      if (localErrors.filter(e => e.type !== 'warning').length === 0) {
+        ElMessage.success('Python syntax is valid')
+      }
+    } else {
+      // Backend returned error, fall back to local only
+      syntaxErrors.value = localErrors
+    }
+  } catch (err) {
+    // Backend unreachable, use local validation only
+    syntaxErrors.value = localErrors
+    if (localErrors.filter(e => e.type === 'error').length === 0) {
+      ElMessage.success('Local syntax check passed (backend unavailable)')
+    } else {
+      ElMessage.warning(`Found ${localErrors.filter(e => e.type === 'error').length} potential issues`)
+    }
+  }
+
+  const hasErrors = syntaxErrors.value.filter(e => e.type === 'error').length > 0
+  emit('validate', { valid: !hasErrors, errors: syntaxErrors.value })
+}
+
+function validateSyntax() {
+  const errors = validateSyntaxLocal()
+  syntaxErrors.value = errors
+  emit('validate', {
+    valid: errors.filter(e => e.type === 'error').length === 0,
+    errors: errors
+  })
+  return errors.filter(e => e.type === 'error').length === 0
+}
+
+function validateSyntaxLocal() {
+  const errors = []
+
+  if (!localCode.value) return errors
+
   const code = localCode.value
   const lines = code.split('\n')
-  
+
   let parenCount = 0
   let bracketCount = 0
   let braceCount = 0
-  
+
   for (let i = 0; i < code.length; i++) {
     const char = code[i]
-    
-    // 跳过字符串
+
     if (char === '"' || char === "'") {
       const quote = char
-      
-      // 检查三引号
       if (i + 2 < code.length && code[i + 1] === quote && code[i + 2] === quote) {
         i += 3
         while (i < code.length - 2) {
           if (code[i] === quote && code[i + 1] === quote && code[i + 2] === quote) {
-            i += 2 // 跳过前两个引号，循环会i++跳过第三个
+            i += 2
             break
           }
           i++
@@ -336,18 +404,14 @@ function validateSyntax() {
           i++
         }
       }
-      // i现在指向结束引号，循环会自动i++
       continue
     }
-    
-    // 跳过注释
+
     if (char === '#') {
       while (i < code.length && code[i] !== '\n') i++
-      // i现在指向换行符，循环会自动i++
       continue
     }
-    
-    // 计数括号
+
     if (char === '(') parenCount++
     if (char === ')') parenCount--
     if (char === '[') bracketCount++
@@ -355,69 +419,64 @@ function validateSyntax() {
     if (char === '{') braceCount++
     if (char === '}') braceCount--
   }
-  
+
   if (parenCount !== 0) {
     errors.push({
       line: 0,
-      message: `圆括号不匹配 (${parenCount > 0 ? '缺少' : '多余'} ${Math.abs(parenCount)} 个 ))`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched parentheses (${parenCount > 0 ? 'missing' : 'extra'} ${Math.abs(parenCount)} ))`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
   if (bracketCount !== 0) {
     errors.push({
       line: 0,
-      message: `方括号不匹配 (${bracketCount > 0 ? '缺少' : '多余'} ${Math.abs(bracketCount)} 个 ])`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched brackets (${bracketCount > 0 ? 'missing' : 'extra'} ${Math.abs(bracketCount)} ])`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
   if (braceCount !== 0) {
     errors.push({
       line: 0,
-      message: `花括号不匹配 (${braceCount > 0 ? '缺少' : '多余'} ${Math.abs(braceCount)} 个 })`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched braces (${braceCount > 0 ? 'missing' : 'extra'} ${Math.abs(braceCount)} })`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
   lines.forEach((line, index) => {
     const trimmed = line.trim()
     const lineNum = index + 1
-    
+
     if (!trimmed || trimmed.startsWith('#')) return
-    
+
+    if (trimmed.match(/^(if|elif|else|for|while|def|class|try|except|finally|with)\s/) ||
+        trimmed.match(/^(if|elif|else|for|while|def|class|try|except|finally|with)$/)) {
+      if (!trimmed.endsWith(':') && !trimmed.endsWith('\\')) {
+        errors.push({
+          line: lineNum,
+          message: 'Missing colon at end of statement',
+          code: trimmed.substring(0, 60) + (trimmed.length > 60 ? '...' : ''),
+          type: 'error'
+        })
+      }
+    }
+
     const leadingSpaces = line.match(/^ */)[0].length
-    if (leadingSpaces % 4 !== 0 && trimmed) {
+    if (leadingSpaces % 4 !== 0 && trimmed && leadingSpaces > 0) {
       errors.push({
         line: lineNum,
-        message: '建议使用4个空格的倍数进行缩进',
+        message: 'Indentation should be a multiple of 4 spaces',
         code: line.substring(0, 50) + (line.length > 50 ? '...' : ''),
         type: 'warning'
       })
     }
-    
-    if (trimmed.match(/^(if|elif|else|for|while|def|class|try|except|finally|with)\s/)) {
-      if (!trimmed.endsWith(':')) {
-        errors.push({
-          line: lineNum,
-          message: '语句末尾缺少冒号',
-          code: trimmed.substring(0, 50) + (trimmed.length > 50 ? '...' : ''),
-          type: 'syntax'
-        })
-      }
-    }
   })
-  
-  syntaxErrors.value = errors
-  emit('validate', { 
-    valid: errors.filter(e => e.type === 'syntax').length === 0, 
-    errors: errors 
-  })
-  
-  return errors.filter(e => e.type === 'syntax').length === 0
+
+  return errors
 }
 
 defineExpose({

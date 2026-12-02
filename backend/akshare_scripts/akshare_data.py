@@ -8,12 +8,14 @@ from datetime import datetime, timedelta
 def get_stock_realtime(symbol):
     """获取股票实时数据"""
     try:
+        # 去掉 sh/sz 前缀
+        pure_code = symbol.lower().lstrip('sh').lstrip('sz') if symbol[:2].lower() in ('sh', 'sz') else symbol
         # 获取实时数据
         df = ak.stock_zh_a_spot_em()
-        stock_data = df[df['代码'] == symbol]
+        stock_data = df[df['代码'] == pure_code]
         
         if stock_data.empty:
-            return {"error": "股票代码不存在"}
+            return {"error": "股票代码不存在: " + pure_code}
         
         row = stock_data.iloc[0]
         
@@ -40,15 +42,17 @@ def get_stock_realtime(symbol):
 def get_stock_kline(symbol, period='daily', count=100):
     """获取股票K线数据"""
     try:
+        # 去掉 sh/sz 前缀
+        pure_code = symbol.lower().lstrip('sh').lstrip('sz') if symbol[:2].lower() in ('sh', 'sz') else symbol
         # 根据周期选择不同的接口
         if period == 'daily':
-            df = ak.stock_zh_a_hist(symbol=symbol, period="daily", adjust="qfq")
+            df = ak.stock_zh_a_hist(symbol=pure_code, period="daily", adjust="qfq")
         elif period == 'weekly':
-            df = ak.stock_zh_a_hist(symbol=symbol, period="weekly", adjust="qfq")
+            df = ak.stock_zh_a_hist(symbol=pure_code, period="weekly", adjust="qfq")
         elif period == 'monthly':
-            df = ak.stock_zh_a_hist(symbol=symbol, period="monthly", adjust="qfq")
+            df = ak.stock_zh_a_hist(symbol=pure_code, period="monthly", adjust="qfq")
         else:
-            df = ak.stock_zh_a_hist(symbol=symbol, period="daily", adjust="qfq")
+            df = ak.stock_zh_a_hist(symbol=pure_code, period="daily", adjust="qfq")
         
         if df.empty:
             return {"error": "无法获取K线数据"}
@@ -79,12 +83,14 @@ def get_stock_kline(symbol, period='daily', count=100):
 def get_index_realtime(symbol):
     """获取指数实时数据"""
     try:
+        # 去掉 sh/sz 前缀，akshare 只用纯数字代码
+        pure_code = symbol.lower().lstrip('sh').lstrip('sz') if symbol[:2].lower() in ('sh', 'sz') else symbol
         # 获取指数实时数据
         df = ak.stock_zh_index_spot_em()
-        index_data = df[df['代码'] == symbol]
+        index_data = df[df['代码'] == pure_code]
         
         if index_data.empty:
-            return {"error": "指数代码不存在"}
+            return {"error": "指数代码不存在: " + pure_code}
         
         row = index_data.iloc[0]
         

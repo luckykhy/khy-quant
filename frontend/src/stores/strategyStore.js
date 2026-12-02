@@ -4,6 +4,7 @@
 import { ref, reactive } from 'vue'
 import { defineStore } from 'pinia'
 import { ElMessage } from 'element-plus'
+import { getFriendlyErrorMessage } from '@/utils/errorMessage'
 import { 
   getStrategies, 
   createStrategy as createStrategyApi,
@@ -13,6 +14,8 @@ import {
 } from '@/api/strategy'
 
 export const useStrategyStore = defineStore('strategy', () => {
+  const strategyError = (error, fallback = '操作失败') => getFriendlyErrorMessage(error, fallback)
+
   // 状态
   const strategies = ref([])
   const activeStrategies = ref([]) // 正在运行的策略
@@ -31,8 +34,11 @@ export const useStrategyStore = defineStore('strategy', () => {
     strategyCreated: [],
     strategyUpdated: [],
     strategyDeleted: [],
+    strategySelected: [],
+    strategyUnloaded: [],
     strategyStarted: [],
     strategyStopped: [],
+    strategiesLoaded: [],
     backtestCompleted: [],
     backtestDeleted: [],
     backtestBatchDeleted: [],
@@ -67,7 +73,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
     } catch (error) {
       console.error('❌ 加载策略列表失败:', error)
-      ElMessage.error('加载策略列表失败: ' + error.message)
+      ElMessage.error('加载策略列表失败: ' + strategyError(error, '加载策略列表失败'))
       throw error
     } finally {
       loading.value = false
@@ -94,7 +100,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
     } catch (error) {
       console.error('❌ 创建策略失败:', error)
-      ElMessage.error('创建策略失败: ' + error.message)
+      ElMessage.error('创建策略失败: ' + strategyError(error, '创建策略失败'))
       throw error
     }
   }
@@ -128,7 +134,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
     } catch (error) {
       console.error('❌ 更新策略失败:', error)
-      ElMessage.error('更新策略失败: ' + error.message)
+      ElMessage.error('更新策略失败: ' + strategyError(error, '更新策略失败'))
       throw error
     }
   }
@@ -164,7 +170,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
     } catch (error) {
       console.error('❌ 删除策略失败:', error)
-      ElMessage.error('删除策略失败: ' + error.message)
+      ElMessage.error('删除策略失败: ' + strategyError(error, '删除策略失败'))
       throw error
     }
   }
@@ -193,7 +199,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       return strategy
     } catch (error) {
       console.error('❌ 启动策略失败:', error)
-      ElMessage.error('启动策略失败: ' + error.message)
+      ElMessage.error('启动策略失败: ' + strategyError(error, '启动策略失败'))
       throw error
     }
   }
@@ -220,7 +226,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       return strategy
     } catch (error) {
       console.error('❌ 停止策略失败:', error)
-      ElMessage.error('停止策略失败: ' + error.message)
+      ElMessage.error('停止策略失败: ' + strategyError(error, '停止策略失败'))
       throw error
     }
   }
@@ -286,7 +292,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
     } catch (error) {
       console.error('❌ 回测失败:', error)
-      ElMessage.error('回测失败: ' + error.message)
+      ElMessage.error('回测失败: ' + strategyError(error, '回测失败'))
       throw error
     }
   }
@@ -305,7 +311,8 @@ export const useStrategyStore = defineStore('strategy', () => {
       }
       
       localStorage.setItem('backtestResults', JSON.stringify(stored))
-      console.log('💾 回测结果已保存到 localStorage:', result.id)
+      invalidateBacktestCache()
+      console.log('Backtest result saved to localStorage:', result.id)
     } catch (error) {
       console.error('❌ 保存回测结果到 localStorage 失败:', error)
     }
@@ -336,17 +343,27 @@ export const useStrategyStore = defineStore('strategy', () => {
     }
   }
 
+  // In-memory cache for backtest results to avoid repeated localStorage parsing
+  let _backtestCache = null
+  let _backtestCacheVersion = 0
+
+  function invalidateBacktestCache() {
+    _backtestCache = null
+    _backtestCacheVersion++
+  }
+
   // 🔥 新增：获取所有回测结果（合并 store 和 localStorage）
   function getAllBacktestResults() {
+    if (_backtestCache && Array.isArray(_backtestCache)) return _backtestCache
     try {
       const stored = JSON.parse(localStorage.getItem('backtestResults') || '[]')
-      
-      // 按创建时间排序（最新的在前面）
-      stored.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      
-      return stored
+      // 确保解析结果是数组
+      const results = Array.isArray(stored) ? stored : []
+      results.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      _backtestCache = results
+      return results
     } catch (error) {
-      console.error('❌ 获取回测结果失败:', error)
+      console.error('Failed to load backtest results:', error)
       return []
     }
   }
@@ -357,12 +374,13 @@ export const useStrategyStore = defineStore('strategy', () => {
       const stored = JSON.parse(localStorage.getItem('backtestResults') || '[]')
       const filtered = stored.filter(item => item.id !== resultId)
       localStorage.setItem('backtestResults', JSON.stringify(filtered))
-      
-      console.log('🗑️ 回测结果已删除:', resultId)
+      invalidateBacktestCache()
+
+      console.log('Backtest result deleted:', resultId)
       emit('backtestDeleted', resultId)
       return true
     } catch (error) {
-      console.error('❌ 删除回测结果失败:', error)
+      console.error('Failed to delete backtest result:', error)
       return false
     }
   }
@@ -373,6 +391,7 @@ export const useStrategyStore = defineStore('strategy', () => {
       const stored = JSON.parse(localStorage.getItem('backtestResults') || '[]')
       const filtered = stored.filter(item => !resultIds.includes(item.id))
       localStorage.setItem('backtestResults', JSON.stringify(filtered))
+      invalidateBacktestCache()
       
       console.log('🗑️ 批量删除回测结果:', resultIds.length, '条')
       emit('backtestBatchDeleted', resultIds)
@@ -403,6 +422,7 @@ export const useStrategyStore = defineStore('strategy', () => {
   function selectStrategy(strategy) {
     selectedStrategy.value = strategy
     console.log('📌 选择策略:', strategy?.name)
+    emit('strategySelected', strategy)
   }
 
   // 更新策略性能数据

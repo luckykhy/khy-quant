@@ -22,12 +22,28 @@ htmlcov/
 # 打包后的APP目录（含大型二进制文件，不纳入版本控制）
 app/
 
-# 大型二进制文件
+# Large binary files
 tools/node-portable/node.exe
+tools/node-portable/node
 tools/node-portable/node_modules/
 tools/installers/
 *.joblib
 cache/
+
+# Capacitor generated Android project
+frontend/android/
+
+# Build artifacts and logs
+backend/logs/
+backend/data/*.sqlite
+frontend/dist/
+*.tgz
+*.tar.gz
+
+# ML model files (large)
+backend/ml/models/*.joblib
+backend/ml/data/*.csv
+!backend/ml/data/training_data.csv
 
 # Added by Portable GitHub upload
 node_modules/

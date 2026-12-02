@@ -145,7 +145,11 @@
       title="公告详情"
       v-model="detailDialogVisible"
       width="800px"
-      :before-close="handleDetailClose"
+      :destroy-on-close="true"
+      :close-on-click-modal="true"
+      :close-on-press-escape="true"
+      append-to-body
+      @close="handleDetailClose"
     >
       <div v-if="currentAnnouncement" class="announcement-detail">
         <!-- 详情头部 -->
@@ -315,6 +319,7 @@ const toggleLike = async (announcement) => {
 
 // 处理详情对话框关闭
 const handleDetailClose = () => {
+  detailDialogVisible.value = false
   currentAnnouncement.value = null
 }
 
@@ -385,9 +390,8 @@ onMounted(() => {
 
 <style scoped>
 .announcements {
-  padding: 20px;
-  max-width: 1200px;
-  margin: 0 auto;
+  padding: var(--content-padding);
+  width: 100%;
 }
 
 .page-header {

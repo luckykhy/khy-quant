@@ -54,9 +54,25 @@ def get_stock_kline(symbol, period='daily', start_date=None, end_date=None, inst
             df = ak.stock_zh_index_daily(symbol=ak_symbol)
             
         else:
-            # 股票：使用 stock_zh_a_hist
-            print(f"   使用股票接口: stock_zh_a_hist", file=sys.stderr)
-            df = ak.stock_zh_a_hist(symbol=symbol, period=period, adjust="qfq")
+            # 股票：根据周期选择接口
+            if period in ('1m', '1min', '5m', '5min', '15m', '15min', '30m', '30min', '60m', '60min', '1h'):
+                # 分钟线：使用 stock_zh_a_hist_min_em
+                period_map = {
+                    '1m': '1', '1min': '1',
+                    '5m': '5', '5min': '5',
+                    '15m': '15', '15min': '15',
+                    '30m': '30', '30min': '30',
+                    '60m': '60', '60min': '60', '1h': '60',
+                }
+                ak_period = period_map.get(period, '1')
+                print(f"   使用分钟线接口: stock_zh_a_hist_min_em, period={ak_period}", file=sys.stderr)
+                df = ak.stock_zh_a_hist_min_em(symbol=symbol, period=ak_period, adjust='qfq',
+                                               start_date=start_date or '1990-01-01 09:30:00',
+                                               end_date=end_date or datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+            else:
+                # 日线
+                print(f"   使用股票接口: stock_zh_a_hist", file=sys.stderr)
+                df = ak.stock_zh_a_hist(symbol=symbol, period=period if period not in ('daily','1d','day') else 'daily', adjust="qfq")
         
         if df.empty:
             return {"success": False, "error": "无数据"}
@@ -67,16 +83,24 @@ def get_stock_kline(symbol, period='daily', start_date=None, end_date=None, inst
         # 统一列名
         df.columns = df.columns.str.lower()
         
-        # 确保有日期列
-        if 'date' not in df.columns and '日期' not in df.columns:
-            if df.index.name and 'date' in df.index.name.lower():
+        # 确保有日期列（日线用'date'/'日期'，分钟线用'时间'/'time'）
+        date_col_candidates = ['date', '日期', '时间', 'time', 'datetime']
+        found_date_col = None
+        for col in date_col_candidates:
+            if col in df.columns:
+                found_date_col = col
+                break
+        
+        if found_date_col is None:
+            if df.index.name and ('date' in str(df.index.name).lower() or '时间' in str(df.index.name) or '日期' in str(df.index.name)):
                 df['date'] = df.index
+                found_date_col = 'date'
             else:
                 return {"success": False, "error": f"找不到日期列: {list(df.columns)}"}
         
         # 统一使用 'date' 列名
-        if '日期' in df.columns:
-            df.rename(columns={'日期': 'date'}, inplace=True)
+        if found_date_col != 'date':
+            df.rename(columns={found_date_col: 'date'}, inplace=True)
         
         # 确保日期是 datetime 类型
         df['date'] = pd.to_datetime(df['date'])
@@ -100,15 +124,28 @@ def get_stock_kline(symbol, period='daily', start_date=None, end_date=None, inst
             '最高': 'high', 
             '最低': 'low',
             '收盘': 'close',
-            '成交量': 'volume'
+            '成交量': 'volume',
+            # 分钟线列名
+            '时间': 'date',
+            '开盘价': 'open',
+            '最高价': 'high',
+            '最低价': 'low',
+            '收盘价': 'close',
         }
         df.rename(columns=column_map, inplace=True)
         
         # 转换为K线格式
         kline_data = []
         for _, row in df.iterrows():
+            # 分钟线时间格式：YYYY-MM-DD HH:MM:SS 或 YYYY-MM-DD HH:MM
+            time_val = row['date']
+            if hasattr(time_val, 'strftime'):
+                time_str = time_val.strftime('%Y-%m-%d %H:%M') if hasattr(time_val, 'hour') and time_val.hour > 0 else time_val.strftime('%Y-%m-%d')
+            else:
+                time_str = str(time_val)[:16]  # 截取到分钟
+            
             kline_data.append({
-                "time": row['date'].strftime('%Y-%m-%d'),
+                "time": time_str,
                 "open": float(row['open']),
                 "high": float(row['high']),
                 "low": float(row['low']),

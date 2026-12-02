@@ -1,2480 +1,2591 @@
-<template>
-  <div class="intelligent-strategy-selector">
-    <!-- 智能策略选择器 -->
-    <div class="selector-header">
-      <div class="header-left">
-        <el-icon><MagicStick /></el-icon>
-        <span class="title">智能策略适配</span>
-      </div>
-      <div class="header-right">
-        <!-- 🔥 新增：快速选择已有策略 -->
-        <el-select
-          v-model="selectedExistingStrategyId"
-          placeholder="选择已有策略"
-          clearable
-          filterable
-          @change="handleExistingStrategySelect"
-          style="width: 200px; margin-right: 10px;"
-          size="small"
-        >
-          <el-option
-            v-for="strategy in existingStrategies"
-            :key="strategy.id"
-            :label="strategy.name"
-            :value="strategy.id"
-          >
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span>{{ strategy.name }}</span>
-              <el-tag :type="getLanguageColor(strategy.language)" size="small" style="margin-left: 8px;">
-                {{ getLanguageLabel(strategy.language) }}
-              </el-tag>
-            </div>
-          </el-option>
-        </el-select>
-        
-        <el-button 
-          size="small" 
-          type="primary" 
-          @click="showStrategyCreator = true"
-          :disabled="!currentSymbol"
-        >
-          <el-icon><Plus /></el-icon>
-          创建策略
-        </el-button>
-      </div>
-    </div>
-
-    <!-- 当前适配的策略 -->
-    <div v-if="adaptedStrategy" class="adapted-strategy">
-      <div class="strategy-card">
-        <div class="strategy-info">
-          <div class="strategy-name">{{ adaptedStrategy.name }}</div>
-          <div class="strategy-meta">
-            <el-tag :type="getStrategyTypeColor(adaptedStrategy.type)" size="small">
-              {{ getStrategyTypeLabel(adaptedStrategy.type) }}
-            </el-tag>
-            <el-tag type="info" size="small">{{ getLanguageLabel(adaptedStrategy.language) }}</el-tag>
-            <span class="confidence">置信度: {{ (adaptedStrategy.confidence * 100).toFixed(0) }}%</span>
-          </div>
-          <div class="strategy-description">{{ adaptedStrategy.description }}</div>
-          
-          <!-- 🔥 新增：参数显示 -->
-          <div v-if="adaptedStrategy.parameters && Object.keys(adaptedStrategy.parameters).length > 0" class="strategy-parameters">
-            <div class="parameters-title">当前参数:</div>
-            <div class="parameters-list">
-              <span v-for="(value, key) in adaptedStrategy.parameters" :key="key" class="param-item">
-                {{ key }}: {{ value }}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div class="strategy-actions">
-          <el-button size="small" type="success" @click="applyStrategy" :loading="applying">
-            应用策略
-          </el-button>
-          <el-button size="small" type="warning" @click="showParametersDialog">
-            <el-icon><Setting /></el-icon>
-            参数
-          </el-button>
-          <el-button size="small" @click="clearStrategy">
-            清除
-          </el-button>
-          <el-button size="small" type="primary" @click="editCurrentStrategy">
-            <el-icon><Edit /></el-icon>
-            编辑
-          </el-button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 智能推荐策略列表 -->
-    <div v-else class="strategy-recommendations">
-      <div class="recommendations-header">
-        <span>为 {{ currentSymbol }} 推荐的策略</span>
-        <el-button size="small" text @click="refreshRecommendations" :loading="loadingRecommendations">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>
-      
-      <div v-if="loadingRecommendations" class="loading-state">
-        <el-skeleton :rows="3" animated />
-      </div>
-      
-      <div v-else-if="recommendedStrategies.length > 0" class="recommendations-list">
-        <div 
-          v-for="strategy in recommendedStrategies" 
-          :key="strategy.id"
-          class="recommendation-item"
-        >
-          <div class="recommendation-content" @click="selectRecommendedStrategy(strategy)">
-            <div class="recommendation-info">
-              <div class="recommendation-name">{{ strategy.name }}</div>
-              <div class="recommendation-meta">
-                <el-tag :type="getStrategyTypeColor(strategy.type)" size="small">
-                  {{ getStrategyTypeLabel(strategy.type) }}
-                </el-tag>
-                <span class="match-score">匹配度: {{ strategy.matchScore }}%</span>
-              </div>
-              <div class="recommendation-reason">{{ strategy.reason }}</div>
-            </div>
-            <div class="recommendation-stats" v-if="strategy.stats">
-              <div class="stat-item">
-                <span class="label">收益:</span>
-                <span class="value" :class="getProfitClass(strategy.stats.return)">
-                  {{ strategy.stats.return }}%
-                </span>
-              </div>
-              <div class="stat-item">
-                <span class="label">胜率:</span>
-                <span class="value">{{ strategy.stats.winRate }}%</span>
-              </div>
-            </div>
-          </div>
-          
-          <!-- 策略操作按钮 -->
-          <div class="recommendation-actions">
-            <el-button 
-              v-if="!isStrategyApplied(strategy)"
-              size="small" 
-              type="success" 
-              @click.stop="applyRecommendedStrategy(strategy)"
-            >
-              应用
-            </el-button>
-            <el-button 
-              v-else
-              size="small" 
-              type="warning" 
-              @click.stop="unapplyStrategy(strategy)"
-            >
-              取消应用
-            </el-button>
-            <el-button 
-              size="small" 
-              type="primary" 
-              @click.stop="editRecommendedStrategy(strategy)"
-            >
-              <el-icon><Edit /></el-icon>
-              编辑
-            </el-button>
-          </div>
-        </div>
-      </div>
-      
-      <div v-else class="empty-recommendations">
-        <el-empty description="暂无推荐策略" />
-        <el-button type="primary" @click="showStrategyCreator = true">
-          创建新策略
-        </el-button>
-      </div>
-    </div>
-
-    <!-- 策略创建/编辑对话框 -->
-    <el-dialog
-      v-model="showStrategyCreator"
-      :title="editingStrategy ? '编辑策略' : '智能策略创建'"
-      width="800px"
-      :before-close="handleCreatorClose"
-    >
-      <div class="strategy-creator">
-        <!-- 代码输入区域 -->
-        <div class="code-input-section">
-          <div class="section-header">
-            <span class="section-title">策略代码</span>
-            <div class="code-actions">
-              <el-button 
-                size="small" 
-                type="primary" 
-                @click="analyzeCode"
-                :loading="analyzing"
-                :disabled="!strategyCode.trim()"
-              >
-                <el-icon><MagicStick /></el-icon>
-                智能分析
-              </el-button>
-              <el-button 
-                size="small" 
-                @click="loadTemplate"
-              >
-                <el-icon><Document /></el-icon>
-                加载模板
-              </el-button>
-            </div>
-          </div>
-          
-          <el-input
-            v-model="strategyCode"
-            type="textarea"
-            :rows="12"
-            placeholder="请输入策略代码，系统将自动检测语言和策略类型..."
-            class="code-input"
-          />
-        </div>
-
-        <!-- 智能分析结果 -->
-        <div v-if="analysisResult" class="analysis-result">
-          <div class="analysis-header">
-            <el-icon><SuccessFilled /></el-icon>
-            <span>智能分析结果</span>
-            <el-tag :type="getConfidenceType(analysisResult.confidence)" size="small">
-              置信度: {{ (analysisResult.confidence * 100).toFixed(0) }}%
-            </el-tag>
-          </div>
-          
-          <div class="analysis-details">
-            <div class="detail-row">
-              <span class="label">检测语言:</span>
-              <el-tag type="primary" size="small">
-                {{ getLanguageLabel(analysisResult.detectedLanguage.language) }}
-              </el-tag>
-              <span class="confidence-text">
-                ({{ (analysisResult.detectedLanguage.confidence * 100).toFixed(0) }}%)
-              </span>
-            </div>
-            
-            <div class="detail-row">
-              <span class="label">策略类型:</span>
-              <el-tag :type="getStrategyTypeColor(analysisResult.detectedType.type)" size="small">
-                {{ getStrategyTypeLabel(analysisResult.detectedType.type) }}
-              </el-tag>
-              <span class="confidence-text">
-                ({{ (analysisResult.detectedType.confidence * 100).toFixed(0) }}%)
-              </span>
-            </div>
-            
-            <div class="detail-row">
-              <span class="label">复杂度:</span>
-              <el-tag :type="getComplexityType(analysisResult.complexity)" size="small">
-                {{ getComplexityLabel(analysisResult.complexity) }}
-              </el-tag>
-            </div>
-            
-            <div v-if="analysisResult.autoConfig.tags.length > 0" class="detail-row">
-              <span class="label">特征标签:</span>
-              <el-tag 
-                v-for="tag in analysisResult.autoConfig.tags" 
-                :key="tag" 
-                size="small" 
-                class="tag-item"
-              >
-                {{ tag }}
-              </el-tag>
-            </div>
-          </div>
-
-          <!-- 自动配置预览 -->
-          <div class="auto-config-preview">
-            <div class="preview-title">自动配置预览:</div>
-            <div class="config-item">
-              <span class="config-label">策略名称:</span>
-              <span class="config-value">{{ analysisResult.autoConfig.name }}</span>
-            </div>
-            <div class="config-item">
-              <span class="config-label">策略描述:</span>
-              <span class="config-value">{{ analysisResult.autoConfig.description }}</span>
-            </div>
-            <div v-if="Object.keys(analysisResult.autoConfig.parameters).length > 0" class="config-item">
-              <span class="config-label">参数:</span>
-              <span class="config-value">{{ JSON.stringify(analysisResult.autoConfig.parameters) }}</span>
-            </div>
-          </div>
-
-          <!-- 智能建议 -->
-          <div v-if="analysisResult.recommendations.length > 0" class="recommendations">
-            <div class="recommendations-title">智能建议:</div>
-            <div 
-              v-for="(rec, index) in analysisResult.recommendations" 
-              :key="index"
-              class="recommendation"
-              :class="rec.type"
-            >
-              <el-icon v-if="rec.type === 'warning'"><Warning /></el-icon>
-              <el-icon v-else-if="rec.type === 'success'"><SuccessFilled /></el-icon>
-              <el-icon v-else><InfoFilled /></el-icon>
-              <span>{{ rec.message }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- 手动配置选项 -->
-        <div v-if="!analysisResult || showManualConfig" class="manual-config">
-          <div class="config-header">
-            <span class="config-title">手动配置</span>
-            <el-switch 
-              v-model="showManualConfig" 
-              active-text="手动配置" 
-              inactive-text="智能配置"
-            />
-          </div>
-          
-          <el-form :model="manualConfig" label-width="100px" size="small">
-            <el-form-item label="策略名称">
-              <el-input v-model="manualConfig.name" placeholder="请输入策略名称" />
-            </el-form-item>
-            
-            <el-form-item label="策略类型">
-              <el-select v-model="manualConfig.type" placeholder="选择策略类型">
-                <el-option label="趋势策略" value="trend" />
-                <el-option label="均值回归" value="mean_reversion" />
-                <el-option label="动量策略" value="momentum" />
-                <el-option label="套利策略" value="arbitrage" />
-                <el-option label="做市策略" value="market_making" />
-                <el-option label="其他" value="other" />
-              </el-select>
-            </el-form-item>
-            
-            <el-form-item label="编程语言">
-              <el-select v-model="manualConfig.language" placeholder="选择语言">
-                <el-option label="JavaScript" value="javascript" />
-                <el-option label="Python" value="python" />
-              </el-select>
-            </el-form-item>
-          </el-form>
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="showStrategyCreator = false">取消</el-button>
-          <el-button 
-            type="primary" 
-            @click="createIntelligentStrategy" 
-            :loading="creating"
-            :disabled="!strategyCode.trim()"
-          >
-            {{ editingStrategy ? '保存策略' : '创建策略' }}
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <!-- 🔥 修改：从已有策略加载对话框 -->
-    <el-dialog
-      v-model="showTemplateSelector"
-      title="从已有策略加载"
-      width="700px"
-    >
-      <div v-if="strategyTemplates.length === 0" style="text-align: center; padding: 40px; color: #909399;">
-        <el-empty description="暂无可用策略">
-          <el-button type="primary" @click="showTemplateSelector = false">
-            关闭
-          </el-button>
-        </el-empty>
-      </div>
-      <div v-else class="template-list">
-        <div 
-          v-for="template in strategyTemplates" 
-          :key="template.id"
-          class="template-item"
-          @click="selectTemplate(template)"
-        >
-          <div class="template-info">
-            <div class="template-name">{{ template.name }}</div>
-            <div class="template-description">{{ template.description }}</div>
-            <div class="template-meta">
-              <el-tag type="primary" size="small">{{ getLanguageLabel(template.language) }}</el-tag>
-              <el-tag :type="getStrategyTypeColor(template.type)" size="small">
-                {{ getStrategyTypeLabel(template.type) }}
-              </el-tag>
-              <span v-if="template.createdAt" style="margin-left: 8px; color: #909399; font-size: 12px;">
-                {{ formatDate(template.createdAt) }}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </el-dialog>
-
-    <!-- 🔥 新增：参数设置对话框 -->
-    <el-dialog
-      v-model="showParametersEditor"
-      title="策略参数设置"
-      width="600px"
-    >
-      <div class="parameters-editor">
-        <el-alert
-          title="提示"
-          type="info"
-          :closable="false"
-          style="margin-bottom: 15px;"
-        >
-          <template #default>
-            <div style="font-size: 12px; line-height: 1.6;">
-              <div>• 多箱体策略默认参数：箱段=20, 交易单位=1, 允许损比=0.0667, 初始资金=50000</div>
-              <div>• 修改参数后需要重新应用策略才能生效</div>
-            </div>
-          </template>
-        </el-alert>
-
-        <el-form :model="parametersForm" label-width="120px" size="default">
-          <el-form-item label="箱段">
-            <el-input-number 
-              v-model="parametersForm.箱段" 
-              :min="5" 
-              :max="100" 
-              :step="1"
-              style="width: 100%;"
-            />
-            <div class="param-hint">箱体周期，建议 10-30</div>
-          </el-form-item>
-
-          <el-form-item label="交易单位">
-            <el-input-number 
-              v-model="parametersForm.交易单位" 
-              :min="1" 
-              :max="100" 
-              :step="1"
-              style="width: 100%;"
-            />
-            <div class="param-hint">每次交易的基础单位</div>
-          </el-form-item>
-
-          <el-form-item label="允许损比">
-            <el-input-number 
-              v-model="parametersForm.允许损比" 
-              :min="0.01" 
-              :max="0.5" 
-              :step="0.01"
-              :precision="4"
-              style="width: 100%;"
-            />
-            <div class="param-hint">凯利公式计算的资金比例，建议 0.05-0.1</div>
-          </el-form-item>
-
-          <el-form-item label="初始资金">
-            <el-input-number 
-              v-model="parametersForm.初始资金" 
-              :min="10000" 
-              :max="10000000" 
-              :step="10000"
-              style="width: 100%;"
-            />
-            <div class="param-hint">初始资金量</div>
-          </el-form-item>
-        </el-form>
-
-        <div class="parameters-json">
-          <div class="json-title">JSON 格式（高级用户）:</div>
-          <el-input
-            v-model="parametersJsonStr"
-            type="textarea"
-            :rows="4"
-            placeholder='{"箱段": 20, "交易单位": 1, "允许损比": 0.0667, "初始资金": 50000}'
-          />
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="showParametersEditor = false">取消</el-button>
-          <el-button @click="resetParameters">重置为默认值</el-button>
-          <el-button type="primary" @click="saveParameters">
-            保存并应用
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-  </div>
-</template>
-
-<script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { 
-  MagicStick, Plus, Refresh, SuccessFilled, Warning, InfoFilled, 
-  Document, Edit, CopyDocument, Setting
-} from '@element-plus/icons-vue'
-import { useStrategyStore } from '@/stores/strategyStore'
-import axios from 'axios'
-import { ensureArray, addArrayWatchGuard, validateApiArrayField } from '@/utils/arrayGuards'
-
-const props = defineProps({
-  currentSymbol: {
-    type: String,
-    default: ''
-  },
-  marketData: {
-    type: Object,
-    default: () => ({})
-  }
-})
-
-const emit = defineEmits(['strategy-selected', 'strategy-applied', 'signals-generated'])
-
-// 策略状态管理
-const strategyStore = useStrategyStore()
-
-// 响应式数据
-const adaptedStrategy = ref(null)
-const recommendedStrategies = ref([])
-const loadingRecommendations = ref(false)
-const applying = ref(false)
-
-// 🔥 新增：已有策略列表和选择
-const existingStrategies = ref([])
-const selectedExistingStrategyId = ref(null)
-const loadingExistingStrategies = ref(false)
-
-// 策略创建相关
-const showStrategyCreator = ref(false)
-const strategyCode = ref('')
-const analysisResult = ref(null)
-const analyzing = ref(false)
-const creating = ref(false)
-const showManualConfig = ref(false)
-const editingStrategy = ref(null) // 添加编辑状态
-
-// 手动配置
-const manualConfig = ref({
-  name: '',
-  type: 'trend',
-  language: 'javascript'
-})
-
-// 模板相关
-const showTemplateSelector = ref(false)
-const strategyTemplates = ref([])
-
-// 🔥 添加watch守卫，确保数组变量始终是数组
-addArrayWatchGuard(recommendedStrategies, 'recommendedStrategies', watch)
-addArrayWatchGuard(existingStrategies, 'existingStrategies', watch)
-addArrayWatchGuard(strategyTemplates, 'strategyTemplates', watch)
-
-// 🔥 新增：参数编辑相关
-const showParametersEditor = ref(false)
-const parametersForm = ref({
-  箱段: 20,
-  交易单位: 1,
-  允许损比: 0.0667,
-  初始资金: 50000
-})
-const parametersJsonStr = ref('')
-
-// 计算属性
-const currentInstrumentType = computed(() => {
-  if (!props.currentSymbol) return 'stock'
-  
-  // 根据代码判断工具类型
-  if (props.currentSymbol.startsWith('sh000') || props.currentSymbol.startsWith('sz399')) {
-    return 'index'
-  } else if (props.currentSymbol.includes('IF') || props.currentSymbol.includes('IC')) {
-    return 'futures'
-  }
-  return 'stock'
-})
-
-// 监听器
-watch(() => props.currentSymbol, (newSymbol) => {
-  if (newSymbol) {
-    loadRecommendations()
-  }
-})
-
-// 生命周期
-onMounted(() => {
-  if (props.currentSymbol) {
-    loadRecommendations()
-  }
-  loadStrategyTemplates()
-  loadExistingStrategies() // 🔥 新增：加载已有策略
-})
-
-// 方法
-async function loadRecommendations() {
-  if (!props.currentSymbol) return
-  
-  loadingRecommendations.value = true
-  try {
-    // 模拟智能推荐逻辑
-    const recommendations = await generateIntelligentRecommendations()
-    // 🔥 使用 ensureArray 确保 recommendations 是数组
-    recommendedStrategies.value = ensureArray(recommendations, [], 'recommendations')
-  } catch (error) {
-    console.error('加载推荐策略失败:', error)
-    ElMessage.error('加载推荐策略失败')
-    // 🔥 失败时确保使用空数组
-    recommendedStrategies.value = []
-  } finally {
-    loadingRecommendations.value = false
-  }
-}
-
-async function generateIntelligentRecommendations() {
-  // 根据当前标的和市场数据生成智能推荐
-  const instrumentType = currentInstrumentType.value
-  const recommendations = []
-  
-  // 基于工具类型的推荐逻辑
-  if (instrumentType === 'index') {
-    recommendations.push({
-      id: 'trend-ma',
-      name: '指数趋势跟踪策略',
-      type: 'trend',
-      language: 'javascript',
-      matchScore: 85,
-      reason: '指数适合趋势跟踪，双均线策略表现稳定',
-      stats: { return: 12.5, winRate: 65 },
-      code: `// 指数趋势跟踪策略
-function strategy(data, params) {
-  const signals = [];
-  const shortPeriod = params.shortPeriod || 5;
-  const longPeriod = params.longPeriod || 20;
-  
-  for (let i = longPeriod; i < data.length; i++) {
-    const shortMA = data.slice(i - shortPeriod, i).reduce((sum, candle) => sum + candle.close, 0) / shortPeriod;
-    const longMA = data.slice(i - longPeriod, i).reduce((sum, candle) => sum + candle.close, 0) / longPeriod;
-    const currentPrice = data[i].close;
-    
-    if (shortMA > longMA && data[i-1] && 
-        data.slice(i - shortPeriod - 1, i - 1).reduce((sum, candle) => sum + candle.close, 0) / shortPeriod <= 
-        data.slice(i - longPeriod - 1, i - 1).reduce((sum, candle) => sum + candle.close, 0) / longPeriod) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: currentPrice,
-        reason: '短期均线上穿长期均线'
-      });
-    } else if (shortMA < longMA && data[i-1] && 
-               data.slice(i - shortPeriod - 1, i - 1).reduce((sum, candle) => sum + candle.close, 0) / shortPeriod >= 
-               data.slice(i - longPeriod - 1, i - 1).reduce((sum, candle) => sum + candle.close, 0) / longPeriod) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: currentPrice,
-        reason: '短期均线下穿长期均线'
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-  
-  return signals;
-}`
-    })
-    
-    recommendations.push({
-      id: 'momentum-macd',
-      name: 'MACD动量策略',
-      type: 'momentum',
-      language: 'javascript',
-      matchScore: 78,
-      reason: '指数波动较大，MACD能有效捕捉动量变化',
-      stats: { return: 8.3, winRate: 58 },
-      code: `// MACD动量策略
-function strategy(data, params) {
-  const signals = [];
-  const fastPeriod = params.fastPeriod || 12;
-  const slowPeriod = params.slowPeriod || 26;
-  const signalPeriod = params.signalPeriod || 9;
-
-  // 计算EMA
-  function calculateEMA(prices, period) {
-    const ema = [];
-    const multiplier = 2 / (period + 1);
-    ema[0] = prices[0];
-    for (let i = 1; i < prices.length; i++) {
-      ema[i] = (prices[i] * multiplier) + (ema[i - 1] * (1 - multiplier));
-    }
-    return ema;
-  }
-
-  const closePrices = data.map(candle => candle.close);
-  const emaFast = calculateEMA(closePrices, fastPeriod);
-  const emaSlow = calculateEMA(closePrices, slowPeriod);
-  const macdLine = emaFast.map((fast, i) => fast - emaSlow[i]);
-  const signalLine = calculateEMA(macdLine, signalPeriod);
-
-  for (let i = slowPeriod; i < data.length; i++) {
-    if (macdLine[i] > signalLine[i] && macdLine[i-1] <= signalLine[i-1]) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: data[i].close,
-        reason: 'MACD金叉买入信号'
-      });
-    } else if (macdLine[i] < signalLine[i] && macdLine[i-1] >= signalLine[i-1]) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: data[i].close,
-        reason: 'MACD死叉卖出信号'
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-
-  return signals;
-}`
-    })
-  } else if (instrumentType === 'stock') {
-    recommendations.push({
-      id: 'mean-reversion-rsi',
-      name: 'RSI均值回归策略',
-      type: 'mean_reversion',
-      language: 'javascript',
-      matchScore: 82,
-      reason: '个股波动性高，RSI超买超卖策略效果好',
-      stats: { return: 15.2, winRate: 72 },
-      code: `// RSI均值回归策略
-function strategy(data, params) {
-  const signals = [];
-  const period = params.period || 14;
-  const overbought = params.overbought || 70;
-  const oversold = params.oversold || 30;
-  
-  // 计算RSI
-  const gains = [];
-  const losses = [];
-  
-  for (let i = 1; i < data.length; i++) {
-    const change = data[i].close - data[i-1].close;
-    gains.push(change > 0 ? change : 0);
-    losses.push(change < 0 ? -change : 0);
-  }
-  
-  for (let i = period; i < data.length; i++) {
-    const avgGain = gains.slice(i - period, i).reduce((a, b) => a + b) / period;
-    const avgLoss = losses.slice(i - period, i).reduce((a, b) => a + b) / period;
-    const rs = avgGain / avgLoss;
-    const rsi = 100 - (100 / (1 + rs));
-    
-    if (rsi < oversold) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: data[i].close,
-        reason: \`RSI超卖买入信号 (RSI: \${rsi.toFixed(1)})\`
-      });
-    } else if (rsi > overbought) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: data[i].close,
-        reason: \`RSI超买卖出信号 (RSI: \${rsi.toFixed(1)})\`
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-  
-  return signals;
-}`
-    })
-    
-    recommendations.push({
-      id: 'trend-breakout',
-      name: '突破趋势策略',
-      type: 'trend',
-      language: 'javascript',
-      matchScore: 75,
-      reason: '个股容易形成突破行情，适合趋势跟踪',
-      stats: { return: 18.7, winRate: 61 },
-      code: `// 突破趋势策略
-function strategy(data, params) {
-  const signals = [];
-  const lookbackPeriod = params.lookbackPeriod || 20;
-  const breakoutThreshold = params.breakoutThreshold || 0.02;
-  
-  for (let i = lookbackPeriod; i < data.length; i++) {
-    const recentData = data.slice(i - lookbackPeriod, i);
-    const maxHigh = Math.max(...recentData.map(candle => candle.high));
-    const minLow = Math.min(...recentData.map(candle => candle.low));
-    const currentPrice = data[i].close;
-    
-    if (currentPrice > maxHigh * (1 + breakoutThreshold)) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: currentPrice,
-        reason: \`向上突破买入 (突破价格: \${maxHigh.toFixed(2)})\`
-      });
-    } else if (currentPrice < minLow * (1 - breakoutThreshold)) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: currentPrice,
-        reason: \`向下突破卖出 (突破价格: \${minLow.toFixed(2)})\`
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-  
-  return signals;
-}`
-    })
-  } else if (instrumentType === 'futures') {
-    recommendations.push({
-      id: 'arbitrage-spread',
-      name: '期货套利策略',
-      type: 'arbitrage',
-      language: 'python',
-      matchScore: 90,
-      reason: '期货市场适合套利交易，风险相对较低',
-      stats: { return: 6.8, winRate: 78 },
-      code: `# 期货套利策略
-def strategy(data, params):
-    signals = []
-    spread_threshold = params.get('spreadThreshold', 0.01)
-    
-    for i in range(1, len(data)):
-        current_price = data[i]['close']
-        prev_price = data[i-1]['close']
-        spread = (current_price - prev_price) / prev_price
-        
-        if spread > spread_threshold:
-            signals.append({
-                'type': 'sell',
-                'index': i,
-                'price': current_price,
-                'reason': f'价差过大卖出 (价差: {spread*100:.2f}%)'
-            })
-        elif spread < -spread_threshold:
-            signals.append({
-                'type': 'buy',
-                'index': i,
-                'price': current_price,
-                'reason': f'价差过大买入 (价差: {spread*100:.2f}%)'
-            })
-        else:
-            signals.append({'type': 'hold', 'index': i})
-    
-    return signals`
-    })
-  }
-  
-  return recommendations
-}
-
-function selectRecommendedStrategy(strategy) {
-  adaptedStrategy.value = {
-    ...strategy,
-    confidence: strategy.matchScore / 100,
-    description: strategy.reason
-  }
-  
-  emit('strategy-selected', adaptedStrategy.value)
-  ElMessage.success(`已选择策略: ${strategy.name}`)
-}
-
-function unapplyStrategy(strategy) {
-  if (adaptedStrategy.value && adaptedStrategy.value.id === strategy.id) {
-    clearStrategy()
-    ElMessage.info(`已取消应用策略: ${strategy.name}`)
-  }
-}
-
-function isStrategyApplied(strategy) {
-  return adaptedStrategy.value && adaptedStrategy.value.id === strategy.id
-}
-
-async function applyStrategy() {
-  if (!adaptedStrategy.value) return
-  
-  applying.value = true
-  try {
-    console.log('🚀 应用策略:', adaptedStrategy.value.name)
-    
-    // 应用策略到交易界面
-    emit('strategy-applied', adaptedStrategy.value)
-    
-    // 生成并传递交易信号
-    await generateAndEmitSignals(adaptedStrategy.value)
-    
-    ElMessage.success(`策略 "${adaptedStrategy.value.name}" 已应用到交易界面`)
-  } catch (error) {
-    console.error('应用策略失败:', error)
-    ElMessage.error('应用策略失败')
-  } finally {
-    applying.value = false
-  }
-}
-
-async function applyRecommendedStrategy(strategy) {
-  try {
-    console.log('🚀 应用推荐策略:', strategy.name)
-    
-    // 先选择策略
-    selectRecommendedStrategy(strategy)
-    
-    // 然后应用策略
-    setTimeout(async () => {
-      await applyStrategy()
-    }, 100)
-  } catch (error) {
-    console.error('应用推荐策略失败:', error)
-    ElMessage.error('应用推荐策略失败: ' + error.message)
-  }
-}
-
-// 生成并发送交易信号
-async function generateAndEmitSignals(strategy) {
-  try {
-    console.log('🔄 生成策略信号:', strategy.name)
-    
-    // 🔥 修改：executeStrategyForSignals 现在返回 { signals, auxiliaryData }
-    const result = await executeStrategyForSignals(strategy)
-    
-    const signals = result.signals || []
-    const auxiliaryData = result.auxiliaryData || {}
-    
-    if (!signals || signals.length === 0) {
-      console.warn('⚠️ 策略没有生成任何信号')
-      ElMessage.warning(`策略 "${strategy.name}" 没有生成交易信号`)
-      
-      // 即使没有信号，也要发送辅助线数据
-      if (Object.keys(auxiliaryData).length > 0) {
-        console.log('📊 虽然没有信号，但有辅助线数据，仍然发送')
-        emit('signals-generated', {
-          strategy: strategy,
-          signals: [],
-          auxiliaryData: auxiliaryData
-        })
-      }
-      return
-    }
-    
-    // 🔥 修改：发送信号和辅助线数据到父组件
-    emit('signals-generated', {
-      strategy: strategy,
-      signals: signals,
-      auxiliaryData: auxiliaryData  // 🔥 新增：传递辅助线数据
-    })
-    
-    console.log('✅ 策略信号已生成并发送:', {
-      signals: signals.length,
-      auxiliaryLines: Object.keys(auxiliaryData).length
-    })
-    
-    // 显示成功消息
-    if (Object.keys(auxiliaryData).length > 0) {
-      ElMessage.success(`策略 "${strategy.name}" 生成了 ${signals.length} 个交易信号和 ${Object.keys(auxiliaryData).length} 条辅助线`)
-    } else {
-      ElMessage.success(`策略 "${strategy.name}" 生成了 ${signals.length} 个交易信号`)
-    }
-    
-  } catch (error) {
-    console.error('❌ 生成策略信号失败:', error)
-    ElMessage.error(`生成策略信号失败: ${error.message}`)
-    
-    // 即使失败也尝试发送空数据，避免界面卡住
-    emit('signals-generated', {
-      strategy: strategy,
-      signals: [],
-      auxiliaryData: {}
-    })
-  }
-}
-
-// 模拟策略执行获取信号
-async function executeStrategyForSignals(strategy) {
-  try {
-    console.log('🔄 执行策略获取信号:', strategy.name)
-    
-    // 生成模拟K线数据
-    const mockKlineData = generateMockKlineData()
-    
-    // 🔥 确保 signals 和 auxiliaryData 始终初始化为正确的类型
-    let signals = []
-    let auxiliaryData = {}
-    
-    // 如果策略有代码，尝试执行实际的策略代码
-    if (strategy.code && strategy.code.includes('function strategy')) {
-      try {
-        console.log('📊 执行实际策略代码:', strategy.name)
-        
-        // 创建策略执行环境
-        const strategyFunction = new Function('data', 'params', `
-          ${strategy.code}
-          return strategy(data, params);
-        `)
-        
-        // 执行策略 - 使用策略的参数或默认参数
-        const params = strategy.parameters || {
-          箱段: 20,
-          交易单位: 1,
-          允许损比: 1/15,
-          初始资金: 50000
-        }
-        
-        const strategyResults = strategyFunction(mockKlineData, params)
-        
-        console.log('📊 策略执行结果类型:', typeof strategyResults, Array.isArray(strategyResults) ? '数组' : '对象')
-        
-        // 🔥 关键修复:处理新旧两种返回格式
-        if (strategyResults && typeof strategyResults === 'object' && !Array.isArray(strategyResults)) {
-          // 新格式：{ signals, auxiliaryData }
-          console.log('✅ 检测到新格式（对象）')
-          
-          // 🔥 确保 signals 是数组
-          const rawSignals = Array.isArray(strategyResults.signals) ? strategyResults.signals : []
-          
-          signals = rawSignals
-            .filter(s => s && (s.type === 'buy' || s.type === 'sell'))
-            .map((signal, index) => ({
-              id: `strategy-signal-${signal.index || index}`,
-              type: signal.type,
-              index: signal.index || index,
-              price: signal.price,
-              time: signal.time || mockKlineData[signal.index]?.time || Date.now(), // 🔥 使用秒级时间戳
-              timestamp: (signal.time || mockKlineData[signal.index]?.time || Date.now()) * 1000, // 🔥 毫秒时间戳用于显示
-              reason: signal.reason || `${strategy.name} - ${signal.type === 'buy' ? '买入' : '卖出'}信号`
-            }))
-          
-          // 🔥 提取辅助线数据
-          auxiliaryData = strategyResults.auxiliaryData || {}
-          
-          console.log('✅ 新格式解析成功:', {
-            signals: signals.length,
-            auxiliaryLines: Object.keys(auxiliaryData).length,
-            auxiliaryLineNames: Object.keys(auxiliaryData)
-          })
-          
-          // 🔥 调试：检查辅助线数据的详细信息
-          if (Object.keys(auxiliaryData).length > 0) {
-            Object.keys(auxiliaryData).forEach(lineName => {
-              const lineData = auxiliaryData[lineName]
-              console.log(`📊 辅助线 "${lineName}":`, {
-                dataPoints: lineData.data?.length || 0,
-                firstPoint: lineData.data?.[0],
-                lastPoint: lineData.data?.[lineData.data.length - 1]
-              })
-            })
-          }
-        } else if (Array.isArray(strategyResults)) {
-          // 旧格式：直接返回信号数组
-          console.log('⚠️ 检测到旧格式（数组）')
-          signals = strategyResults
-            .filter(s => s && (s.type === 'buy' || s.type === 'sell'))
-            .map((signal, index) => ({
-              id: `strategy-signal-${signal.index || index}`,
-              type: signal.type,
-              index: signal.index || index,
-              price: signal.price,
-              time: mockKlineData[signal.index]?.time || Date.now(), // 🔥 使用秒级时间戳
-              timestamp: (mockKlineData[signal.index]?.time || Date.now()) * 1000, // 🔥 毫秒时间戳用于显示
-              reason: signal.reason || `${strategy.name} - ${signal.type === 'buy' ? '买入' : '卖出'}信号`
-            }))
-          
-          auxiliaryData = {}
-          console.log('⚠️ 旧格式不包含辅助线数据')
-        } else {
-          // 🔥 未知格式，使用空数组
-          console.warn('⚠️ 策略返回了未知格式，使用空信号数组')
-          signals = []
-          auxiliaryData = {}
-        }
-        
-        console.log('✅ 策略代码执行成功，生成信号:', signals.length, '个，辅助线:', Object.keys(auxiliaryData).length, '条')
-        
-        // 🔥 新增：详细检查辅助线数据
-        if (Object.keys(auxiliaryData).length > 0) {
-          console.error('🔍🔍🔍 详细检查辅助线数据 🔍🔍🔍')  // 使用 error 确保显眼
-          Object.keys(auxiliaryData).forEach(lineName => {
-            const lineData = auxiliaryData[lineName]
-            console.error(`  📊 ${lineName}:`)
-            console.error(`    - name: ${lineData.name}`)
-            console.error(`    - color: ${lineData.color}`)
-            console.error(`    - data 类型: ${typeof lineData.data}`)
-            console.error(`    - data 是数组: ${Array.isArray(lineData.data)}`)
-            console.error(`    - data 长度: ${lineData.data?.length || 0}`)
-            
-            if (lineData.data && lineData.data.length > 0) {
-              console.error(`    - 第一个数据点:`, lineData.data[0])
-              console.error(`    - 最后一个数据点:`, lineData.data[lineData.data.length - 1])
-            } else {
-              console.error(`    ❌❌❌ data 数组为空！`)
-            }
-          })
-        } else {
-          console.error('❌❌❌ 没有辅助线数据！')
-        }
-        
-      } catch (codeError) {
-        console.warn('⚠️ 策略代码执行失败，使用默认信号生成:', codeError.message)
-        signals = generateDefaultSignals(strategy, mockKlineData)
-        auxiliaryData = {}
-      }
-    } else {
-      // 使用默认信号生成
-      signals = generateDefaultSignals(strategy, mockKlineData)
-      auxiliaryData = {}
-    }
-    
-    console.log('✅ 策略信号生成成功:', signals.length, '个信号，', Object.keys(auxiliaryData).length, '条辅助线')
-    console.log('📍 信号详情:', Array.isArray(signals) ? signals.slice(0, 3).map(s => ({
-      type: s.type,
-      index: s.index,
-      time: new Date(s.time).toLocaleDateString(),
-      price: s.price
-    })) : [])
-    
-    if (Object.keys(auxiliaryData).length > 0) {
-      console.log('📍 辅助线详情:', Object.keys(auxiliaryData).map(key => ({
-        name: key,
-        dataPoints: auxiliaryData[key]?.data?.length || 0
-      })))
-    }
-    
-    // 🔥 返回包含辅助线数据的对象
-    return {
-      signals,
-      auxiliaryData
-    }
-    
-  } catch (error) {
-    console.error('❌ 执行策略获取信号失败:', error)
-    throw error
-  }
-}
-
-// 生成默认信号（当策略代码执行失败时使用）
-function generateDefaultSignals(strategy, mockKlineData) {
-  const signals = []
-  
-  // 确保信号分布在K线数据的有效范围内
-  const validIndexes = []
-  const startIndex = Math.max(5, Math.floor(mockKlineData.length * 0.1)) // 从10%位置开始
-  const endIndex = Math.min(mockKlineData.length - 5, Math.floor(mockKlineData.length * 0.9)) // 到90%位置结束
-  
-  if (strategy.type === 'trend') {
-    // 趋势策略信号 - 分布更均匀
-    const signalCount = 6
-    for (let i = 0; i < signalCount; i++) {
-      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
-      validIndexes.push(index)
-    }
-  } else if (strategy.type === 'momentum') {
-    // 动量策略信号
-    const signalCount = 5
-    for (let i = 0; i < signalCount; i++) {
-      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
-      validIndexes.push(index)
-    }
-  } else {
-    // 默认信号生成
-    const signalCount = 8
-    for (let i = 0; i < signalCount; i++) {
-      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
-      validIndexes.push(index)
-    }
-  }
-  
-  // 为每个有效索引生成信号
-  validIndexes.forEach((index, i) => {
-    const klineItem = mockKlineData[index]
-    const signalType = i % 2 === 0 ? 'buy' : 'sell'
-    
-    signals.push({
-      id: `signal-${index}`,
-      type: signalType,
-      index: index,
-      price: klineItem.close,
-      time: klineItem.time, // 使用K线的确切时间
-      timestamp: klineItem.time,
-      reason: `${strategy.name} - ${signalType === 'buy' ? '买入' : '卖出'}信号 (第${index}根K线)`
-    })
-  })
-  
-  return signals
-}
-
-// 生成模拟K线数据
-function generateMockKlineData() {
-  const data = []
-  // 🔥 关键修复：使用与 SimpleTradingInterface 相同的基础价格
-  // 这样策略计算的辅助线价格范围就会与图表K线一致
-  let basePrice = 10  // 🔥 改为10，与图表显示一致
-  const now = Math.floor(Date.now() / 1000) // 🔥 修复：使用秒级时间戳，与测试页面一致
-  
-  // 🔥 生成更多数据点以匹配图表（60根K线）
-  for (let i = 0; i < 60; i++) {
-    const time = now - (60 - i) * 24 * 60 * 60 // 🔥 修复：秒级时间戳（不是毫秒）
-    const change = (Math.random() - 0.5) * 0.4  // 🔥 调整波动率以匹配基础价格10
-    const open = basePrice
-    const close = open + change
-    const high = Math.max(open, close) + Math.random() * 0.2
-    const low = Math.min(open, close) - Math.random() * 0.2
-    
-    data.push({
-      time: time, // 🔥 秒级时间戳，用于图表显示
-      timestamp: time, // 🔥 秒级时间戳
-      index: i, // 添加索引
-      open: parseFloat(open.toFixed(2)),
-      high: parseFloat(high.toFixed(2)),
-      low: parseFloat(low.toFixed(2)),
-      close: parseFloat(close.toFixed(2))
-    })
-    
-    basePrice = close
-  }
-  
-  console.log('📊 生成K线数据:', data.length, '条，时间范围:', new Date(data[0].time * 1000).toLocaleDateString(), '到', new Date(data[data.length-1].time * 1000).toLocaleDateString())
-  console.log('📊 价格范围:', Math.min(...data.map(d => d.low)).toFixed(2), '-', Math.max(...data.map(d => d.high)).toFixed(2))
-  console.log('📊 时间格式: 秒级时间戳 (与 lightweight-charts 兼容)')
-  return data
-}
-
-function clearStrategy() {
-  adaptedStrategy.value = null
-  emit('strategy-selected', null)
-}
-
-function refreshRecommendations() {
-  loadRecommendations()
-}
-
-// 策略创建相关方法
-async function analyzeCode() {
-  if (!strategyCode.value.trim()) {
-    ElMessage.warning('请先输入策略代码')
-    return
-  }
-
-  analyzing.value = true
-  try {
-    const response = await axios.post('/api/strategy/analyze', {
-      code: strategyCode.value,
-      name: manualConfig.value.name,
-      description: ''
-    }, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-    })
-
-    if (response.data.success) {
-      analysisResult.value = response.data.data.analysis
-      
-      // 如果置信度高，自动应用配置
-      if (analysisResult.value.confidence > 0.7) {
-        showManualConfig.value = false
-        ElMessage.success('智能分析完成，已自动配置')
-      } else {
-        ElMessage.info('智能分析完成，建议手动确认配置')
-      }
-    } else {
-      throw new Error(response.data.message)
-    }
-  } catch (error) {
-    console.error('智能分析失败:', error)
-    ElMessage.error('智能分析失败: ' + error.message)
-  } finally {
-    analyzing.value = false
-  }
-}
-
-async function createIntelligentStrategy() {
-  creating.value = true
-  try {
-    let strategyConfig
-    
-    if (analysisResult.value && !showManualConfig.value) {
-      // 使用智能配置
-      strategyConfig = {
-        ...analysisResult.value.autoConfig,
-        code: strategyCode.value
-      }
-    } else {
-      // 使用手动配置
-      strategyConfig = {
-        name: manualConfig.value.name || '自定义策略',
-        type: manualConfig.value.type,
-        language: manualConfig.value.language,
-        code: strategyCode.value,
-        description: editingStrategy.value ? editingStrategy.value.description : '手动创建的策略',
-        parameters: editingStrategy.value ? editingStrategy.value.parameters : {}
-      }
-    }
-    
-    let newStrategy
-    if (editingStrategy.value) {
-      // 更新现有策略
-      newStrategy = await strategyStore.updateStrategy(editingStrategy.value.id, strategyConfig)
-      ElMessage.success(`策略 "${strategyConfig.name}" 更新成功`)
-    } else {
-      // 创建新策略
-      newStrategy = await strategyStore.createStrategy(strategyConfig)
-      ElMessage.success(`策略 "${strategyConfig.name}" 创建成功`)
-    }
-    
-    // 自动选择新创建/更新的策略
-    adaptedStrategy.value = {
-      ...newStrategy,
-      confidence: analysisResult.value?.confidence || 0.8,
-      matchScore: 95,
-      reason: editingStrategy.value ? '已更新的策略' : '新创建的策略'
-    }
-    
-    showStrategyCreator.value = false
-    resetCreatorForm()
-    
-    emit('strategy-selected', adaptedStrategy.value)
-    
-  } catch (error) {
-    console.error(editingStrategy.value ? '更新策略失败:' : '创建策略失败:', error)
-    ElMessage.error((editingStrategy.value ? '更新策略失败: ' : '创建策略失败: ') + error.message)
-  } finally {
-    creating.value = false
-  }
-}
-
-// 🔥 修改：加载用户创建的策略作为模板
-async function loadStrategyTemplates() {
-  try {
-    console.log('📋 加载用户策略作为模板...')
-    
-    // 从 strategyStore 加载用户创建的策略
-    if (strategyStore.strategies.length === 0) {
-      await strategyStore.loadStrategies()
-    }
-    
-    // 将用户策略转换为模板格式
-    strategyTemplates.value = strategyStore.strategies.map(strategy => ({
-      id: strategy.id,
-      name: strategy.name,
-      description: strategy.description || '暂无描述',
-      code: strategy.code,
-      type: strategy.type || 'trend',
-      language: strategy.language || 'javascript',
-      createdAt: strategy.createdAt,
-      parameters: strategy.parameters || {}
-    }))
-    
-    console.log('✅ 已加载用户策略作为模板:', strategyTemplates.value.length, '个')
-  } catch (error) {
-    console.error('❌ 加载策略模板失败:', error)
-    ElMessage.error('加载策略失败: ' + error.message)
-  }
-}
-
-// 🔥 新增：加载已有策略列表
-async function loadExistingStrategies() {
-  loadingExistingStrategies.value = true
-  try {
-    console.log('📋 加载已有策略列表...')
-    
-    // 从 strategyStore 加载用户创建的策略
-    if (strategyStore.strategies.length === 0) {
-      await strategyStore.loadStrategies()
-    }
-    
-    // 🔥 使用 ensureArray 确保 strategies 是数组
-    const strategies = ensureArray(strategyStore.strategies, [], 'strategyStore.strategies')
-    
-    // 复制策略列表
-    existingStrategies.value = strategies.map(strategy => ({
-      id: strategy.id,
-      name: strategy.name,
-      description: strategy.description || '暂无描述',
-      code: strategy.code,
-      type: strategy.type || 'trend',
-      language: strategy.language || 'javascript',
-      parameters: strategy.parameters || {},
-      createdAt: strategy.createdAt
-    }))
-    
-    console.log('✅ 已加载已有策略:', existingStrategies.value.length, '个')
-  } catch (error) {
-    console.error('❌ 加载已有策略失败:', error)
-    ElMessage.error('加载策略列表失败: ' + error.message)
-    // 🔥 失败时确保使用空数组
-    existingStrategies.value = []
-  } finally {
-    loadingExistingStrategies.value = false
-  }
-}
-
-// 🔥 新增：处理已有策略选择
-async function handleExistingStrategySelect(strategyId) {
-  if (!strategyId) {
-    // 清空选择
-    return
-  }
-  
-  try {
-    // 🔥 使用 ensureArray 确保 existingStrategies.value 是数组
-    const strategies = ensureArray(existingStrategies.value, [], 'existingStrategies')
-    const strategy = strategies.find(s => s.id === strategyId)
-    if (!strategy) {
-      ElMessage.error('策略不存在')
-      return
-    }
-    
-    console.log('⚡ 选择已有策略:', strategy.name)
-    
-    // 设置为当前适配策略
-    adaptedStrategy.value = {
-      ...strategy,
-      confidence: 1.0, // 用户主动选择，置信度100%
-      matchScore: 100,
-      reason: '用户手动选择'
-    }
-    
-    // 发送策略选择事件
-    emit('strategy-selected', adaptedStrategy.value)
-    
-    // 自动应用策略
-    ElMessage.success(`已选择策略: ${strategy.name}，正在应用...`)
-    
-    // 延迟一下再应用，让用户看到选择成功的提示
-    setTimeout(async () => {
-      await applyStrategy()
-    }, 300)
-    
-  } catch (error) {
-    console.error('❌ 选择策略失败:', error)
-    ElMessage.error('选择策略失败: ' + error.message)
-  }
-}
-
-function loadTemplate() {
-  showTemplateSelector.value = true
-}
-
-function selectTemplate(template) {
-  strategyCode.value = template.code
-  manualConfig.value.name = template.name
-  manualConfig.value.type = template.type || 'trend'
-  manualConfig.value.language = template.language || 'javascript'
-  
-  showTemplateSelector.value = false
-  ElMessage.success('模板已加载')
-}
-
-// 策略编辑方法
-function editCurrentStrategy() {
-  if (!adaptedStrategy.value) {
-    ElMessage.warning('请先选择一个策略')
-    return
-  }
-  
-  console.log('编辑策略:', adaptedStrategy.value)
-  
-  // 设置编辑模式
-  editingStrategy.value = { ...adaptedStrategy.value }
-  
-  // 填充表单数据 - 重要：加载策略的实际代码
-  strategyCode.value = adaptedStrategy.value.code || getDefaultStrategyCode(adaptedStrategy.value.type, adaptedStrategy.value.language)
-  manualConfig.value = {
-    name: adaptedStrategy.value.name,
-    type: adaptedStrategy.value.type || 'trend',
-    language: adaptedStrategy.value.language || 'javascript'
-  }
-  
-  // 清除分析结果，因为我们要编辑现有策略
-  analysisResult.value = null
-  showManualConfig.value = true // 编辑时显示手动配置
-  
-  // 显示编辑对话框
-  showStrategyCreator.value = true
-  
-  ElMessage.info(`正在编辑策略: ${adaptedStrategy.value.name}`)
-}
-
-function editRecommendedStrategy(strategy) {
-  console.log('编辑推荐策略:', strategy)
-  
-  // 设置编辑模式
-  editingStrategy.value = { ...strategy }
-  
-  // 填充表单数据 - 重要：加载策略的实际代码
-  strategyCode.value = strategy.code || getDefaultStrategyCode(strategy.type, strategy.language)
-  manualConfig.value = {
-    name: strategy.name,
-    type: strategy.type || 'trend',
-    language: strategy.language || 'javascript'
-  }
-  
-  // 清除分析结果，显示手动配置以便编辑
-  analysisResult.value = null
-  showManualConfig.value = true
-  
-  // 显示编辑对话框
-  showStrategyCreator.value = true
-  
-  ElMessage.info(`正在编辑策略: ${strategy.name}`)
-}
-
-// 获取默认策略代码的辅助函数
-function getDefaultStrategyCode(type, language) {
-  const templates = {
-    javascript: {
-      trend: `// 趋势策略 - JavaScript
-function strategy(data, params) {
-  const signals = [];
-  const maPeriod = params.maPeriod || 20;
-  
-  // 计算移动平均线
-  for (let i = maPeriod; i < data.length; i++) {
-    const ma = data.slice(i - maPeriod, i).reduce((sum, candle) => sum + candle.close, 0) / maPeriod;
-    const currentPrice = data[i].close;
-    
-    if (currentPrice > ma * 1.02) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: currentPrice,
-        reason: '价格突破均线'
-      });
-    } else if (currentPrice < ma * 0.98) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: currentPrice,
-        reason: '价格跌破均线'
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-  
-  return signals;
-}`,
-      momentum: `// 动量策略 - JavaScript
-function strategy(data, params) {
-  const signals = [];
-  const period = params.period || 14;
-  
-  for (let i = period; i < data.length; i++) {
-    const currentPrice = data[i].close;
-    const pastPrice = data[i - period].close;
-    const momentum = (currentPrice - pastPrice) / pastPrice;
-    
-    if (momentum > 0.05) {
-      signals.push({
-        type: 'buy',
-        index: i,
-        price: currentPrice,
-        reason: '强势动量买入'
-      });
-    } else if (momentum < -0.05) {
-      signals.push({
-        type: 'sell',
-        index: i,
-        price: currentPrice,
-        reason: '弱势动量卖出'
-      });
-    } else {
-      signals.push({type: 'hold', index: i});
-    }
-  }
-  
-  return signals;
-}`
-    },
-    python: {
-      trend: `# 趋势策略 - Python
-def strategy(data, params):
-    signals = []
-    ma_period = params.get('maPeriod', 20)
-    
-    for i in range(ma_period, len(data)):
-        ma = sum(candle['close'] for candle in data[i-ma_period:i]) / ma_period
-        current_price = data[i]['close']
-        
-        if current_price > ma * 1.02:
-            signals.append({
-                'type': 'buy',
-                'index': i,
-                'price': current_price,
-                'reason': '价格突破均线'
-            })
-        elif current_price < ma * 0.98:
-            signals.append({
-                'type': 'sell',
-                'index': i,
-                'price': current_price,
-                'reason': '价格跌破均线'
-            })
-        else:
-            signals.append({'type': 'hold', 'index': i})
-    
-    return signals`,
-      momentum: `# 动量策略 - Python
-def strategy(data, params):
-    signals = []
-    period = params.get('period', 14)
-    
-    for i in range(period, len(data)):
-        current_price = data[i]['close']
-        past_price = data[i - period]['close']
-        momentum = (current_price - past_price) / past_price
-        
-        if momentum > 0.05:
-            signals.append({
-                'type': 'buy',
-                'index': i,
-                'price': current_price,
-                'reason': '强势动量买入'
-            })
-        elif momentum < -0.05:
-            signals.append({
-                'type': 'sell',
-                'index': i,
-                'price': current_price,
-                'reason': '弱势动量卖出'
-            })
-        else:
-            signals.append({'type': 'hold', 'index': i})
-    
-    return signals`
-    }
-  }
-  
-  return templates[language]?.[type] || templates.javascript?.trend || ''
-}
-
-function resetCreatorForm() {
-  strategyCode.value = ''
-  analysisResult.value = null
-  showManualConfig.value = false
-  editingStrategy.value = null // 重置编辑状态
-  manualConfig.value = {
-    name: '',
-    type: 'trend',
-    language: 'javascript'
-  }
-}
-
-function handleCreatorClose() {
-  showStrategyCreator.value = false
-  resetCreatorForm()
-}
-
-// 辅助方法
-function getStrategyTypeColor(type) {
-  const colors = {
-    trend: 'success',
-    mean_reversion: 'warning',
-    momentum: 'primary',
-    arbitrage: 'info',
-    market_making: 'danger',
-    other: 'default'
-  }
-  return colors[type] || 'default'
-}
-
-function getStrategyTypeLabel(type) {
-  const labels = {
-    trend: '趋势策略',
-    mean_reversion: '均值回归',
-    momentum: '动量策略',
-    arbitrage: '套利策略',
-    market_making: '做市策略',
-    other: '其他'
-  }
-  return labels[type] || type
-}
-
-function getLanguageLabel(language) {
-  const labels = {
-    javascript: 'JavaScript',
-    python: 'Python'
-  }
-  return labels[language] || language
-}
-
-// 🔥 新增：获取语言标签颜色
-function getLanguageColor(language) {
-  const colors = {
-    javascript: 'warning',
-    python: 'success'
-  }
-  return colors[language] || 'info'
-}
-
-function getComplexityType(complexity) {
-  const types = {
-    simple: 'success',
-    intermediate: 'warning',
-    advanced: 'danger'
-  }
-  return types[complexity] || 'info'
-}
-
-function getComplexityLabel(complexity) {
-  const labels = {
-    simple: '简单',
-    intermediate: '中等',
-    advanced: '高级'
-  }
-  return labels[complexity] || complexity
-}
-
-function getConfidenceType(confidence) {
-  if (confidence >= 0.8) return 'success'
-  if (confidence >= 0.6) return 'warning'
-  return 'danger'
-}
-
-function getProfitClass(profit) {
-  if (profit > 0) return 'profit-positive'
-  if (profit < 0) return 'profit-negative'
-  return 'profit-neutral'
-}
-
-// 🔥 新增：格式化日期
-function formatDate(date) {
-  if (!date) return '-'
-  const d = new Date(date)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-// 🔥 新增：显示参数设置对话框
-function showParametersDialog() {
-  if (!adaptedStrategy.value) {
-    ElMessage.warning('请先选择一个策略')
-    return
-  }
-  
-  // 加载当前策略的参数
-  const currentParams = adaptedStrategy.value.parameters || {}
-  
-  // 设置默认参数
-  parametersForm.value = {
-    箱段: currentParams.箱段 || 20,
-    交易单位: currentParams.交易单位 || 1,
-    允许损比: currentParams.允许损比 || 0.0667,
-    初始资金: currentParams.初始资金 || 50000
-  }
-  
-  // 更新 JSON 字符串
-  parametersJsonStr.value = JSON.stringify(parametersForm.value, null, 2)
-  
-  showParametersEditor.value = true
-  
-  console.log('📝 打开参数编辑器，当前参数:', parametersForm.value)
-}
-
-// 🔥 新增：保存参数
-async function saveParameters() {
-  try {
-    // 尝试从 JSON 字符串解析参数
-    let newParams
-    try {
-      newParams = JSON.parse(parametersJsonStr.value)
-    } catch (jsonError) {
-      // 如果 JSON 解析失败，使用表单数据
-      newParams = { ...parametersForm.value }
-    }
-    
-    // 验证参数
-    if (!newParams.箱段 || newParams.箱段 < 5 || newParams.箱段 > 100) {
-      ElMessage.error('箱段参数无效，应在 5-100 之间')
-      return
-    }
-    
-    // 更新策略参数
-    adaptedStrategy.value.parameters = newParams
-    
-    console.log('✅ 参数已更新:', newParams)
-    
-    // 关闭对话框
-    showParametersEditor.value = false
-    
-    // 提示用户重新应用策略
-    ElMessage.success('参数已保存，请点击"应用策略"按钮使参数生效')
-    
-    // 如果策略已经应用，自动重新应用
-    if (applying.value === false) {
-      setTimeout(() => {
-        applyStrategy()
-      }, 500)
-    }
-    
-  } catch (error) {
-    console.error('❌ 保存参数失败:', error)
-    ElMessage.error('保存参数失败: ' + error.message)
-  }
-}
-
-// 🔥 新增：重置参数为默认值
-function resetParameters() {
-  parametersForm.value = {
-    箱段: 20,
-    交易单位: 1,
-    允许损比: 0.0667,
-    初始资金: 50000
-  }
-  
-  parametersJsonStr.value = JSON.stringify(parametersForm.value, null, 2)
-  
-  ElMessage.info('参数已重置为默认值')
-}
-
-// 🔥 新增：监听表单变化，同步更新 JSON 字符串
-watch(parametersForm, (newValue) => {
-  try {
-    parametersJsonStr.value = JSON.stringify(newValue, null, 2)
-  } catch (error) {
-    console.warn('更新 JSON 字符串失败:', error)
-  }
-}, { deep: true })
-
-// 🔥 新增：监听 JSON 字符串变化，同步更新表单
-watch(parametersJsonStr, (newValue) => {
-  try {
-    const parsed = JSON.parse(newValue)
-    if (parsed.箱段) parametersForm.value.箱段 = parsed.箱段
-    if (parsed.交易单位) parametersForm.value.交易单位 = parsed.交易单位
-    if (parsed.允许损比) parametersForm.value.允许损比 = parsed.允许损比
-    if (parsed.初始资金) parametersForm.value.初始资金 = parsed.初始资金
-  } catch (error) {
-    // JSON 解析失败，忽略
-  }
-})
-
-</script>
-
-<style scoped>
-.intelligent-strategy-selector {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: #111;
-  color: #fff;
-}
-
-.selector-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 15px;
-  border-bottom: 1px solid #333;
-  background: linear-gradient(to bottom, #2a2a2a, #1a1a1a);
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.title {
-  font-weight: bold;
-  color: #00aaff;
-  font-size: 14px;
-}
-
-/* 适配策略卡片 */
-.adapted-strategy {
-  padding: 15px;
-}
-
-.strategy-card {
-  background: 
-    linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(59, 130, 246, 0.08)),
-    repeating-linear-gradient(
-      90deg,
-      transparent,
-      transparent 2px,
-      rgba(34, 197, 94, 0.03) 2px,
-      rgba(34, 197, 94, 0.03) 4px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 2px,
-      rgba(59, 130, 246, 0.03) 2px,
-      rgba(59, 130, 246, 0.03) 4px
-    );
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  border-radius: 8px;
-  padding: 15px;
-  box-shadow: 
-    0 4px 12px rgba(34, 197, 94, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  position: relative;
-  overflow: hidden;
-}
-
-.strategy-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-image: 
-    /* K线图案 */
-    linear-gradient(to top, transparent 45%, rgba(34, 197, 94, 0.15) 48%, rgba(34, 197, 94, 0.15) 52%, transparent 55%),
-    linear-gradient(to top, transparent 60%, rgba(239, 68, 68, 0.15) 63%, rgba(239, 68, 68, 0.15) 67%, transparent 70%),
-    linear-gradient(to top, transparent 30%, rgba(34, 197, 94, 0.15) 33%, rgba(34, 197, 94, 0.15) 37%, transparent 40%),
-    /* 数据点 */
-    radial-gradient(circle at 15% 25%, rgba(59, 130, 246, 0.2) 2px, transparent 2px),
-    radial-gradient(circle at 35% 45%, rgba(34, 197, 94, 0.2) 2px, transparent 2px),
-    radial-gradient(circle at 55% 35%, rgba(59, 130, 246, 0.2) 2px, transparent 2px),
-    radial-gradient(circle at 75% 55%, rgba(34, 197, 94, 0.2) 2px, transparent 2px),
-    radial-gradient(circle at 85% 40%, rgba(59, 130, 246, 0.2) 2px, transparent 2px);
-  background-size: 
-    20px 100%,
-    20px 100%,
-    20px 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%;
-  background-position: 
-    10% 0,
-    30% 0,
-    50% 0,
-    0 0,
-    0 0,
-    0 0,
-    0 0,
-    0 0;
-  opacity: 0.4;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.strategy-card::after {
-  content: '📈';
-  position: absolute;
-  right: 15px;
-  top: 15px;
-  font-size: 48px;
-  opacity: 0.08;
-  z-index: 0;
-}
-
-.strategy-card > * {
-  position: relative;
-  z-index: 1;
-}
-
-.strategy-info {
-  margin-bottom: 12px;
-}
-
-.strategy-name {
-  font-size: 14px;
-  font-weight: bold;
-  color: #10b981;
-  margin-bottom: 8px;
-  text-shadow: 0 0 10px rgba(16, 185, 129, 0.3);
-}
-
-.strategy-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.confidence {
-  font-size: 12px;
-  color: #888;
-}
-
-.strategy-description {
-  font-size: 12px;
-  color: #ccc;
-  line-height: 1.4;
-}
-
-.strategy-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* 推荐策略列表 */
-.strategy-recommendations {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.recommendations-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 15px;
-  border-bottom: 1px solid #333;
-  background: #1a1a1a;
-  font-size: 13px;
-  color: #ccc;
-}
-
-.loading-state {
-  padding: 15px;
-}
-
-.recommendations-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px;
-}
-
-.recommendation-item {
-  background: #1a1a1a;
-  border: 1px solid #333;
-  border-radius: 6px;
-  padding: 12px;
-  margin-bottom: 8px;
-  transition: all 0.3s ease;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.recommendation-item:hover {
-  border-color: #555;
-  background: #222;
-}
-
-.recommendation-content {
-  display: flex;
-  justify-content: space-between;
-  cursor: pointer;
-  flex: 1;
-}
-
-.recommendation-info {
-  flex: 1;
-}
-
-.recommendation-name {
-  font-size: 13px;
-  font-weight: bold;
-  color: #fff;
-  margin-bottom: 4px;
-}
-
-.recommendation-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.match-score {
-  font-size: 11px;
-  color: #00aaff;
-  font-weight: 600;
-}
-
-.recommendation-reason {
-  font-size: 11px;
-  color: #888;
-  line-height: 1.3;
-}
-
-.recommendation-stats {
-  display: flex;
-  gap: 15px;
-  font-size: 11px;
-  min-width: 120px;
-}
-
-.recommendation-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding-top: 4px;
-  border-top: 1px solid #333;
-}
-
-.recommendation-actions .el-button {
-  padding: 4px 8px;
-  font-size: 11px;
-  height: auto;
-  min-height: 24px;
-}
-
-.recommendation-actions .el-button .el-icon {
-  font-size: 12px;
-}
-
-.stat-item {
-  display: flex;
-  gap: 4px;
-}
-
-.stat-item .label {
-  color: #888;
-}
-
-.stat-item .value {
-  color: #ccc;
-  font-weight: 600;
-}
-
-.profit-positive {
-  color: #ff4444 !important;
-}
-
-.profit-negative {
-  color: #00aa00 !important;
-}
-
-.empty-recommendations {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 30px;
-  gap: 15px;
-}
-
-/* 策略创建对话框 */
-.strategy-creator {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.code-input-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.section-title {
-  font-weight: bold;
-  color: #00aaff;
-}
-
-.code-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.code-input {
-  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-}
-
-/* 分析结果样式 */
-.analysis-result {
-  background: rgba(0, 170, 255, 0.1);
-  border: 1px solid #00aaff;
-  border-radius: 6px;
-  padding: 15px;
-}
-
-.analysis-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  font-weight: bold;
-  color: #00aaff;
-}
-
-.analysis-details {
-  margin-bottom: 15px;
-}
-
-.detail-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-
-.detail-row .label {
-  color: #ccc;
-  min-width: 80px;
-}
-
-.confidence-text {
-  color: #888;
-  font-size: 12px;
-}
-
-.tag-item {
-  margin-right: 4px;
-}
-
-.auto-config-preview {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 4px;
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
-.preview-title {
-  font-size: 12px;
-  font-weight: bold;
-  color: #00aaff;
-  margin-bottom: 8px;
-}
-
-.config-item {
-  display: flex;
-  margin-bottom: 4px;
-  font-size: 12px;
-}
-
-.config-label {
-  color: #888;
-  min-width: 80px;
-}
-
-.config-value {
-  color: #ccc;
-  flex: 1;
-}
-
-.recommendations {
-  margin-bottom: 15px;
-}
-
-.recommendations-title {
-  font-size: 12px;
-  font-weight: bold;
-  color: #00aaff;
-  margin-bottom: 8px;
-}
-
-.recommendation {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-
-.recommendation.warning {
-  background: rgba(255, 193, 7, 0.1);
-  color: #ffc107;
-}
-
-.recommendation.success {
-  background: rgba(40, 167, 69, 0.1);
-  color: #28a745;
-}
-
-.recommendation.info {
-  background: rgba(23, 162, 184, 0.1);
-  color: #17a2b8;
-}
-
-/* 手动配置 */
-.manual-config {
-  border-top: 1px solid #333;
-  padding-top: 15px;
-}
-
-.config-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 15px;
-}
-
-.config-title {
-  font-weight: bold;
-  color: #ccc;
-}
-
-/* 模板列表 */
-.template-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.template-item {
-  background: #1a1a1a;
-  border: 1px solid #333;
-  border-radius: 6px;
-  padding: 15px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.template-item:hover {
-  border-color: #555;
-  background: #222;
-}
-
-.template-name {
-  font-size: 14px;
-  font-weight: bold;
-  color: #fff;
-  margin-bottom: 8px;
-}
-
-.template-description {
-  font-size: 12px;
-  color: #888;
-  line-height: 1.4;
-  margin-bottom: 8px;
-}
-
-.template-meta {
-  display: flex;
-  gap: 8px;
-}
-
-/* Element Plus 样式覆盖 */
-:deep(.el-dialog) {
-  background: #1a1a1a;
-  border: 1px solid #333;
-}
-
-:deep(.el-dialog__header) {
-  background: #222;
-  border-bottom: 1px solid #333;
-}
-
-:deep(.el-dialog__title) {
-  color: #fff;
-}
-
-:deep(.el-dialog__body) {
-  background: #1a1a1a;
-  color: #fff;
-}
-
-:deep(.el-form-item__label) {
-  color: #ccc;
-}
-
-:deep(.el-input__wrapper) {
-  background: #222;
-  border-color: #444;
-}
-
-:deep(.el-input__inner) {
-  color: #fff;
-}
-
-:deep(.el-textarea__inner) {
-  background: #222;
-  border-color: #444;
-  color: #fff;
-}
-
-:deep(.el-select .el-input__wrapper) {
-  background: #222;
-  border-color: #444;
-}
-
-:deep(.el-button) {
-  background: #333;
-  border-color: #555;
-  color: #ccc;
-}
-
-:deep(.el-button:hover) {
-  background: #555;
-  border-color: #777;
-}
-
-:deep(.el-button--primary) {
-  background: #00aaff;
-  border-color: #00aaff;
-}
-
-:deep(.el-button--success) {
-  background: #00aa00;
-  border-color: #00aa00;
-}
-
-:deep(.el-tag) {
-  background: rgba(0, 170, 0, 0.2);
-  border-color: #00aa00;
-  color: #00aa00;
-}
-
-:deep(.el-empty) {
-  color: #888;
-}
-
-/* 滚动条样式 */
-::-webkit-scrollbar {
-  width: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #1a1a1a;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #555;
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #777;
-}
-
-/* 🔥 新增：参数显示样式 */
-.strategy-parameters {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid #333;
-}
-
-.parameters-title {
-  font-size: 11px;
-  color: #888;
-  margin-bottom: 5px;
-}
-
-.parameters-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.param-item {
-  font-size: 11px;
-  color: #00aaff;
-  background: rgba(0, 170, 255, 0.1);
-  padding: 2px 8px;
-  border-radius: 3px;
-  border: 1px solid rgba(0, 170, 255, 0.3);
-}
-
-/* 🔥 新增：参数编辑器样式 */
-.parameters-editor {
-  padding: 10px 0;
-}
-
-.param-hint {
-  font-size: 11px;
-  color: #888;
-  margin-top: 4px;
-  line-height: 1.3;
-}
-
-.parameters-json {
-  margin-top: 20px;
-  padding-top: 15px;
-  border-top: 1px solid #333;
-}
-
-.json-title {
-  font-size: 12px;
-  color: #ccc;
-  margin-bottom: 8px;
-  font-weight: 600;
-}
-
-:deep(.el-input-number) {
-  width: 100%;
-}
-
-:deep(.el-input-number .el-input__inner) {
-  text-align: left;
-}
-
-</style>
+<template>
+  <div class="intelligent-strategy-selector">
+    <!-- 智能策略选择器 -->
+    <div class="selector-header">
+      <div class="header-left">
+        <el-icon><MagicStick /></el-icon>
+        <span class="title">智能策略适配</span>
+      </div>
+      <div class="header-right">
+        <!-- 🔥 新增：快速选择已有策略 -->
+        <el-select
+          v-model="selectedExistingStrategyId"
+          placeholder="选择已有策略"
+          clearable
+          filterable
+          @change="handleExistingStrategySelect"
+          style="width: 200px; margin-right: 10px;"
+          size="small"
+        >
+          <el-option
+            v-for="strategy in existingStrategies"
+            :key="strategy.id"
+            :label="strategy.name"
+            :value="strategy.id"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>{{ strategy.name }}</span>
+              <el-tag :type="getLanguageColor(strategy.language)" size="small" style="margin-left: 8px;">
+                {{ getLanguageLabel(strategy.language) }}
+              </el-tag>
+            </div>
+          </el-option>
+        </el-select>
+        
+        <el-button 
+          size="small" 
+          type="primary" 
+          @click="showStrategyCreator = true"
+          :disabled="!currentSymbol"
+        >
+          <el-icon><Plus /></el-icon>
+          创建策略
+        </el-button>
+      </div>
+    </div>
+
+    <!-- 当前适配的策略 -->
+    <div v-if="adaptedStrategy" class="adapted-strategy">
+      <div class="strategy-card">
+        <div class="strategy-info">
+          <div class="strategy-name">{{ adaptedStrategy.name }}</div>
+          <div class="strategy-meta">
+            <el-tag :type="getStrategyTypeColor(adaptedStrategy.type)" size="small">
+              {{ getStrategyTypeLabel(adaptedStrategy.type) }}
+            </el-tag>
+            <el-tag type="info" size="small">{{ getLanguageLabel(adaptedStrategy.language) }}</el-tag>
+            <span class="confidence">置信度: {{ (adaptedStrategy.confidence * 100).toFixed(0) }}%</span>
+          </div>
+          <div class="strategy-description">{{ adaptedStrategy.description }}</div>
+          
+          <!-- 🔥 新增：参数显示 -->
+          <div v-if="adaptedStrategy.parameters && Object.keys(adaptedStrategy.parameters).length > 0" class="strategy-parameters">
+            <div class="parameters-title">当前参数:</div>
+            <div class="parameters-list">
+              <span v-for="(value, key) in adaptedStrategy.parameters" :key="key" class="param-item">
+                {{ key }}: {{ value }}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div class="strategy-actions">
+          <el-button size="small" type="success" @click="applyStrategy" :loading="applying">
+            应用策略
+          </el-button>
+          <el-button size="small" type="warning" @click="showParametersDialog">
+            <el-icon><Setting /></el-icon>
+            参数
+          </el-button>
+          <el-button size="small" @click="clearStrategy">
+            清除
+          </el-button>
+          <el-button size="small" type="primary" @click="editCurrentStrategy">
+            <el-icon><Edit /></el-icon>
+            编辑
+          </el-button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 智能推荐策略列表 -->
+    <div v-else class="strategy-recommendations">
+      <div class="recommendations-header">
+        <span>为 {{ currentSymbol }} 推荐的策略</span>
+        <el-button size="small" text @click="refreshRecommendations" :loading="loadingRecommendations">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
+      </div>
+      
+      <div v-if="loadingRecommendations" class="loading-state">
+        <el-skeleton :rows="3" animated />
+      </div>
+      
+      <div v-else-if="recommendedStrategies.length > 0" class="recommendations-list">
+        <div 
+          v-for="strategy in recommendedStrategies" 
+          :key="strategy.id"
+          class="recommendation-item"
+        >
+          <div class="recommendation-content" @click="selectRecommendedStrategy(strategy)">
+            <div class="recommendation-info">
+              <div class="recommendation-name">{{ strategy.name }}</div>
+              <div class="recommendation-meta">
+                <el-tag :type="getStrategyTypeColor(strategy.type)" size="small">
+                  {{ getStrategyTypeLabel(strategy.type) }}
+                </el-tag>
+                <span class="match-score">匹配度: {{ strategy.matchScore }}%</span>
+              </div>
+              <div class="recommendation-reason">{{ strategy.reason }}</div>
+            </div>
+            <div class="recommendation-stats" v-if="strategy.stats">
+              <div class="stat-item">
+                <span class="label">收益:</span>
+                <span class="value" :class="getProfitClass(strategy.stats.return)">
+                  {{ strategy.stats.return }}%
+                </span>
+              </div>
+              <div class="stat-item">
+                <span class="label">胜率:</span>
+                <span class="value">{{ strategy.stats.winRate }}%</span>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 策略操作按钮 -->
+          <div class="recommendation-actions">
+            <el-button 
+              v-if="!isStrategyApplied(strategy)"
+              size="small" 
+              type="success" 
+              @click.stop="applyRecommendedStrategy(strategy)"
+            >
+              应用
+            </el-button>
+            <el-button 
+              v-else
+              size="small" 
+              type="warning" 
+              @click.stop="unapplyStrategy(strategy)"
+            >
+              取消应用
+            </el-button>
+            <el-button 
+              size="small" 
+              type="primary" 
+              @click.stop="editRecommendedStrategy(strategy)"
+            >
+              <el-icon><Edit /></el-icon>
+              编辑
+            </el-button>
+          </div>
+        </div>
+      </div>
+      
+      <div v-else class="empty-recommendations">
+        <el-empty description="暂无推荐策略" />
+        <el-button type="primary" @click="showStrategyCreator = true">
+          创建新策略
+        </el-button>
+      </div>
+    </div>
+
+    <!-- 策略创建/编辑对话框 -->
+    <el-dialog
+      v-model="showStrategyCreator"
+      :title="editingStrategy ? '编辑策略' : '智能策略创建'"
+      width="800px"
+      :before-close="handleCreatorClose"
+    >
+      <div class="strategy-creator">
+        <!-- 代码输入区域 -->
+        <div class="code-input-section">
+          <div class="section-header">
+            <span class="section-title">策略代码</span>
+            <div class="code-actions">
+              <el-button 
+                size="small" 
+                type="primary" 
+                @click="analyzeCode"
+                :loading="analyzing"
+                :disabled="!strategyCode.trim()"
+              >
+                <el-icon><MagicStick /></el-icon>
+                智能分析
+              </el-button>
+              <el-button 
+                size="small" 
+                @click="loadTemplate"
+              >
+                <el-icon><Document /></el-icon>
+                加载模板
+              </el-button>
+            </div>
+          </div>
+          
+          <!-- Code editor — switches based on detected/selected language -->
+          <JavaScriptEditor
+            v-if="currentEditorLanguage === 'javascript'"
+            v-model="strategyCode"
+            placeholder="请输入JavaScript策略代码..."
+          />
+          <PythonEditor
+            v-else-if="currentEditorLanguage === 'python'"
+            v-model="strategyCode"
+            placeholder="请输入Python策略代码..."
+          />
+          <TdxFormulaEditor
+            v-else-if="currentEditorLanguage === 'tdx'"
+            v-model="strategyCode"
+            placeholder="请输入通达信公式..."
+          />
+          <el-input
+            v-else
+            v-model="strategyCode"
+            type="textarea"
+            :rows="12"
+            placeholder="请输入策略代码，系统将自动检测语言和策略类型..."
+            class="code-input"
+          />
+        </div>
+
+        <!-- 智能分析结果 -->
+        <div v-if="analysisResult" class="analysis-result">
+          <div class="analysis-header">
+            <el-icon><SuccessFilled /></el-icon>
+            <span>智能分析结果</span>
+            <el-tag :type="getConfidenceType(analysisResult.confidence)" size="small">
+              置信度: {{ (analysisResult.confidence * 100).toFixed(0) }}%
+            </el-tag>
+          </div>
+          
+          <div class="analysis-details">
+            <div class="detail-row">
+              <span class="label">检测语言:</span>
+              <el-tag type="primary" size="small">
+                {{ getLanguageLabel(analysisResult.detectedLanguage.language) }}
+              </el-tag>
+              <span class="confidence-text">
+                ({{ (analysisResult.detectedLanguage.confidence * 100).toFixed(0) }}%)
+              </span>
+            </div>
+            
+            <div class="detail-row">
+              <span class="label">策略类型:</span>
+              <el-tag :type="getStrategyTypeColor(analysisResult.detectedType.type)" size="small">
+                {{ getStrategyTypeLabel(analysisResult.detectedType.type) }}
+              </el-tag>
+              <span class="confidence-text">
+                ({{ (analysisResult.detectedType.confidence * 100).toFixed(0) }}%)
+              </span>
+            </div>
+            
+            <div class="detail-row">
+              <span class="label">复杂度:</span>
+              <el-tag :type="getComplexityType(analysisResult.complexity)" size="small">
+                {{ getComplexityLabel(analysisResult.complexity) }}
+              </el-tag>
+            </div>
+            
+            <div v-if="analysisResult.autoConfig.tags.length > 0" class="detail-row">
+              <span class="label">特征标签:</span>
+              <el-tag 
+                v-for="tag in analysisResult.autoConfig.tags" 
+                :key="tag" 
+                size="small" 
+                class="tag-item"
+              >
+                {{ tag }}
+              </el-tag>
+            </div>
+          </div>
+
+          <!-- 自动配置预览 -->
+          <div class="auto-config-preview">
+            <div class="preview-title">自动配置预览:</div>
+            <div class="config-item">
+              <span class="config-label">策略名称:</span>
+              <span class="config-value">{{ analysisResult.autoConfig.name }}</span>
+            </div>
+            <div class="config-item">
+              <span class="config-label">策略描述:</span>
+              <span class="config-value">{{ analysisResult.autoConfig.description }}</span>
+            </div>
+            <div v-if="Object.keys(analysisResult.autoConfig.parameters).length > 0" class="config-item">
+              <span class="config-label">参数:</span>
+              <span class="config-value">{{ JSON.stringify(analysisResult.autoConfig.parameters) }}</span>
+            </div>
+          </div>
+
+          <!-- 智能建议 -->
+          <div v-if="analysisResult.recommendations.length > 0" class="recommendations">
+            <div class="recommendations-title">智能建议:</div>
+            <div 
+              v-for="(rec, index) in analysisResult.recommendations" 
+              :key="index"
+              class="recommendation"
+              :class="rec.type"
+            >
+              <el-icon v-if="rec.type === 'warning'"><Warning /></el-icon>
+              <el-icon v-else-if="rec.type === 'success'"><SuccessFilled /></el-icon>
+              <el-icon v-else><InfoFilled /></el-icon>
+              <span>{{ rec.message }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 手动配置选项 -->
+        <div v-if="!analysisResult || showManualConfig" class="manual-config">
+          <div class="config-header">
+            <span class="config-title">手动配置</span>
+            <el-switch 
+              v-model="showManualConfig" 
+              active-text="手动配置" 
+              inactive-text="智能配置"
+            />
+          </div>
+          
+          <el-form :model="manualConfig" label-width="100px" size="small">
+            <el-form-item label="策略名称">
+              <el-input v-model="manualConfig.name" placeholder="请输入策略名称" />
+            </el-form-item>
+            
+            <el-form-item label="策略类型">
+              <el-select v-model="manualConfig.type" placeholder="选择策略类型">
+                <el-option label="趋势策略" value="trend" />
+                <el-option label="均值回归" value="mean_reversion" />
+                <el-option label="动量策略" value="momentum" />
+                <el-option label="套利策略" value="arbitrage" />
+                <el-option label="做市策略" value="market_making" />
+                <el-option label="其他" value="other" />
+              </el-select>
+            </el-form-item>
+            
+            <el-form-item label="编程语言">
+              <el-select v-model="manualConfig.language" placeholder="选择语言">
+                <el-option label="JavaScript" value="javascript" />
+                <el-option label="Python" value="python" />
+                <el-option label="通达信公式" value="tdx" />
+              </el-select>
+            </el-form-item>
+          </el-form>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="showStrategyCreator = false">取消</el-button>
+          <el-button 
+            type="primary" 
+            @click="createIntelligentStrategy" 
+            :loading="creating"
+            :disabled="!strategyCode.trim()"
+          >
+            {{ editingStrategy ? '保存策略' : '创建策略' }}
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 🔥 修改：从已有策略加载对话框 -->
+    <el-dialog
+      v-model="showTemplateSelector"
+      title="从已有策略加载"
+      width="700px"
+    >
+      <div v-if="strategyTemplates.length === 0" style="text-align: center; padding: 40px; color: #909399;">
+        <el-empty description="暂无可用策略">
+          <el-button type="primary" @click="showTemplateSelector = false">
+            关闭
+          </el-button>
+        </el-empty>
+      </div>
+      <div v-else class="template-list">
+        <div 
+          v-for="template in strategyTemplates" 
+          :key="template.id"
+          class="template-item"
+          @click="selectTemplate(template)"
+        >
+          <div class="template-info">
+            <div class="template-name">{{ template.name }}</div>
+            <div class="template-description">{{ template.description }}</div>
+            <div class="template-meta">
+              <el-tag type="primary" size="small">{{ getLanguageLabel(template.language) }}</el-tag>
+              <el-tag :type="getStrategyTypeColor(template.type)" size="small">
+                {{ getStrategyTypeLabel(template.type) }}
+              </el-tag>
+              <span v-if="template.createdAt" style="margin-left: 8px; color: #909399; font-size: 12px;">
+                {{ formatDate(template.createdAt) }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 🔥 新增：参数设置对话框 -->
+    <el-dialog
+      v-model="showParametersEditor"
+      title="策略参数设置"
+      width="600px"
+    >
+      <div class="parameters-editor">
+        <el-alert
+          title="提示"
+          type="info"
+          :closable="false"
+          style="margin-bottom: 15px;"
+        >
+          <template #default>
+            <div style="font-size: 12px; line-height: 1.6;">
+              <div>• 多箱体策略默认参数：箱段=20, 交易单位=1, 允许损比=0.0667, 初始资金=50000</div>
+              <div>• 修改参数后需要重新应用策略才能生效</div>
+            </div>
+          </template>
+        </el-alert>
+
+        <el-form :model="parametersForm" label-width="120px" size="default">
+          <el-form-item label="箱段">
+            <el-input-number 
+              v-model="parametersForm.箱段" 
+              :min="5" 
+              :max="100" 
+              :step="1"
+              style="width: 100%;"
+            />
+            <div class="param-hint">箱体周期，建议 10-30</div>
+          </el-form-item>
+
+          <el-form-item label="交易单位">
+            <el-input-number 
+              v-model="parametersForm.交易单位" 
+              :min="1" 
+              :max="100" 
+              :step="1"
+              style="width: 100%;"
+            />
+            <div class="param-hint">每次交易的基础单位</div>
+          </el-form-item>
+
+          <el-form-item label="允许损比">
+            <el-input-number 
+              v-model="parametersForm.允许损比" 
+              :min="0.01" 
+              :max="0.5" 
+              :step="0.01"
+              :precision="4"
+              style="width: 100%;"
+            />
+            <div class="param-hint">凯利公式计算的资金比例，建议 0.05-0.1</div>
+          </el-form-item>
+
+          <el-form-item label="初始资金">
+            <el-input-number 
+              v-model="parametersForm.初始资金" 
+              :min="10000" 
+              :max="10000000" 
+              :step="10000"
+              style="width: 100%;"
+            />
+            <div class="param-hint">初始资金量</div>
+          </el-form-item>
+        </el-form>
+
+        <div class="parameters-json">
+          <div class="json-title">JSON 格式（高级用户）:</div>
+          <el-input
+            v-model="parametersJsonStr"
+            type="textarea"
+            :rows="4"
+            placeholder='{"箱段": 20, "交易单位": 1, "允许损比": 0.0667, "初始资金": 50000}'
+          />
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="showParametersEditor = false">取消</el-button>
+          <el-button @click="resetParameters">重置为默认值</el-button>
+          <el-button type="primary" @click="saveParameters">
+            保存并应用
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import {
+  MagicStick, Plus, Refresh, SuccessFilled, Warning, InfoFilled,
+  Document, Edit, CopyDocument, Setting
+} from '@element-plus/icons-vue'
+import { useStrategyStore } from '@/stores/strategyStore'
+import axios from 'axios'
+import { ensureArray, addArrayWatchGuard, validateApiArrayField } from '@/utils/arrayGuards'
+import JavaScriptEditor from '@/components/JavaScriptEditor.vue'
+import PythonEditor from '@/components/PythonEditor.vue'
+import TdxFormulaEditor from '@/components/TdxFormulaEditor.vue'
+
+const props = defineProps({
+  currentSymbol: {
+    type: String,
+    default: ''
+  },
+  marketData: {
+    type: Object,
+    default: () => ({})
+  },
+  externalStrategies: {
+    type: Array,
+    default: () => []
+  }
+})
+
+const emit = defineEmits(['strategy-selected', 'strategy-applied', 'signals-generated'])
+
+// 策略状态管理
+const strategyStore = useStrategyStore()
+
+// 响应式数据
+const adaptedStrategy = ref(null)
+const recommendedStrategies = ref([])
+const loadingRecommendations = ref(false)
+const applying = ref(false)
+
+// 🔥 新增：已有策略列表和选择
+const existingStrategies = ref([])
+const selectedExistingStrategyId = ref(null)
+const loadingExistingStrategies = ref(false)
+
+// 策略创建相关
+const showStrategyCreator = ref(false)
+const strategyCode = ref('')
+const analysisResult = ref(null)
+const analyzing = ref(false)
+const creating = ref(false)
+const showManualConfig = ref(false)
+const editingStrategy = ref(null) // 添加编辑状态
+
+// 手动配置
+const manualConfig = ref({
+  name: '',
+  type: 'trend',
+  language: 'javascript'
+})
+
+// Computed editor language: analysis result takes priority, then manual selection
+const currentEditorLanguage = computed(() => {
+  if (analysisResult.value?.detectedLanguage?.language) {
+    return analysisResult.value.detectedLanguage.language
+  }
+  if (showManualConfig.value) {
+    return manualConfig.value.language
+  }
+  return ''
+})
+
+// 模板相关
+const showTemplateSelector = ref(false)
+const strategyTemplates = ref([])
+
+// 🔥 添加watch守卫，确保数组变量始终是数组
+addArrayWatchGuard(recommendedStrategies, 'recommendedStrategies', watch)
+addArrayWatchGuard(existingStrategies, 'existingStrategies', watch)
+addArrayWatchGuard(strategyTemplates, 'strategyTemplates', watch)
+
+// 🔥 新增：参数编辑相关
+const showParametersEditor = ref(false)
+const parametersForm = ref({
+  箱段: 20,
+  交易单位: 1,
+  允许损比: 0.0667,
+  初始资金: 50000
+})
+const parametersJsonStr = ref('')
+
+// 计算属性
+const currentInstrumentType = computed(() => {
+  if (!props.currentSymbol) return 'stock'
+  
+  // 根据代码判断工具类型
+  if (props.currentSymbol.startsWith('sh000') || props.currentSymbol.startsWith('sz399')) {
+    return 'index'
+  } else if (props.currentSymbol.includes('IF') || props.currentSymbol.includes('IC')) {
+    return 'futures'
+  }
+  return 'stock'
+})
+
+// 监听器
+watch(() => props.currentSymbol, (newSymbol) => {
+  if (newSymbol) {
+    loadRecommendations()
+  }
+})
+
+watch(
+  () => [props.externalStrategies, strategyStore.strategies],
+  () => {
+    loadExistingStrategies()
+  },
+  { deep: true }
+)
+
+watch(
+  () => strategyStore.selectedStrategy,
+  (selected) => {
+    if (!selected) {
+      selectedExistingStrategyId.value = null
+      return
+    }
+
+    const normalizedSelectedId = normalizeStrategyId(selected.id)
+    const normalizedCurrentId = normalizeStrategyId(selectedExistingStrategyId.value)
+    if (normalizedSelectedId && normalizedSelectedId !== normalizedCurrentId) {
+      selectedExistingStrategyId.value = selected.id
+    }
+
+    const matched = findStrategyById(selected.id, existingStrategies.value)
+    if (matched) {
+      const sameAsCurrent = normalizeStrategyId(adaptedStrategy.value?.id) === normalizeStrategyId(matched.id)
+      adaptedStrategy.value = {
+        ...matched,
+        confidence: sameAsCurrent ? adaptedStrategy.value.confidence : 1.0,
+        matchScore: sameAsCurrent ? adaptedStrategy.value.matchScore : 100,
+        reason: sameAsCurrent ? adaptedStrategy.value.reason : '策略列表同步选择'
+      }
+    }
+  },
+  { deep: true }
+)
+
+// 生命周期
+onMounted(() => {
+  if (props.currentSymbol) {
+    loadRecommendations()
+  }
+  loadStrategyTemplates()
+  loadExistingStrategies() // 🔥 新增：加载已有策略
+})
+
+// 方法
+async function loadRecommendations() {
+  if (!props.currentSymbol) return
+  
+  loadingRecommendations.value = true
+  try {
+    // 模拟智能推荐逻辑
+    const recommendations = await generateIntelligentRecommendations()
+    // 🔥 使用 ensureArray 确保 recommendations 是数组
+    recommendedStrategies.value = ensureArray(recommendations, [], 'recommendations')
+  } catch (error) {
+    console.error('加载推荐策略失败:', error)
+    ElMessage.error('加载推荐策略失败')
+    // 🔥 失败时确保使用空数组
+    recommendedStrategies.value = []
+  } finally {
+    loadingRecommendations.value = false
+  }
+}
+
+async function generateIntelligentRecommendations() {
+  const instrumentType = currentInstrumentType.value
+  const recommendations = []
+
+  // First: include user-created strategies from store (higher priority)
+  const userStrategies = ensureArray(strategyStore.strategies, [], 'strategyStore.strategies')
+  if (userStrategies.length > 0) {
+    // Score user strategies based on relevance to current instrument type
+    const typeScoreMap = {
+      index: { trend: 90, momentum: 85, mean_reversion: 70, arbitrage: 60, market_making: 50 },
+      stock: { mean_reversion: 90, trend: 85, momentum: 80, arbitrage: 60, market_making: 50 },
+      futures: { arbitrage: 90, trend: 85, momentum: 80, mean_reversion: 70, market_making: 75 }
+    }
+    const scoreMap = typeScoreMap[instrumentType] || typeScoreMap.stock
+
+    for (const strategy of userStrategies) {
+      if (!strategy.code) continue // skip strategies without code
+      const baseScore = scoreMap[strategy.type] || 65
+      // Boost score slightly for active strategies
+      const statusBoost = strategy.status === 'active' ? 5 : 0
+      const matchScore = Math.min(99, baseScore + statusBoost)
+
+      recommendations.push({
+        id: strategy.id,
+        name: strategy.name,
+        type: strategy.type || 'other',
+        language: strategy.language || 'javascript',
+        matchScore,
+        reason: strategy.description || `User-created ${strategy.type || ''} strategy`,
+        stats: strategy.stats || null,
+        code: strategy.code,
+        parameters: strategy.parameters || {},
+        isUserStrategy: true
+      })
+    }
+  }
+
+  // Then: add built-in template strategies as fallback
+  if (instrumentType === 'index') {
+    recommendations.push({
+      id: 'trend-ma',
+      name: '指数趋势跟踪（均线交叉）',
+      type: 'trend',
+      language: 'javascript',
+      matchScore: 85,
+      reason: '经典双均线交叉策略，适合指数交易，表现稳定',
+      stats: { return: 12.5, winRate: 65 },
+      code: `// Index Trend Tracking Strategy
+function strategy(data, params) {
+  const signals = [];
+  const shortPeriod = params.shortPeriod || 5;
+  const longPeriod = params.longPeriod || 20;
+
+  for (let i = longPeriod; i < data.length; i++) {
+    const shortMA = data.slice(i - shortPeriod, i).reduce((sum, c) => sum + c.close, 0) / shortPeriod;
+    const longMA = data.slice(i - longPeriod, i).reduce((sum, c) => sum + c.close, 0) / longPeriod;
+    const prevShortMA = data.slice(i - shortPeriod - 1, i - 1).reduce((sum, c) => sum + c.close, 0) / shortPeriod;
+    const prevLongMA = data.slice(i - longPeriod - 1, i - 1).reduce((sum, c) => sum + c.close, 0) / longPeriod;
+
+    if (prevShortMA <= prevLongMA && shortMA > longMA) {
+      signals.push({ type: 'buy', index: i, price: data[i].close, reason: 'Golden cross' });
+    } else if (prevShortMA >= prevLongMA && shortMA < longMA) {
+      signals.push({ type: 'sell', index: i, price: data[i].close, reason: 'Death cross' });
+    } else {
+      signals.push({ type: 'hold', index: i });
+    }
+  }
+  return signals;
+}`,
+      isUserStrategy: false
+    })
+
+    recommendations.push({
+      id: 'momentum-macd',
+      name: 'MACD动量策略',
+      type: 'momentum',
+      language: 'javascript',
+      matchScore: 78,
+      reason: 'MACD能有效捕捉波动性指数中的动量转换',
+      stats: { return: 8.3, winRate: 58 },
+      code: `// MACD Momentum Strategy
+function strategy(data, params) {
+  const signals = [];
+  const fastPeriod = params.fastPeriod || 12;
+  const slowPeriod = params.slowPeriod || 26;
+  const signalPeriod = params.signalPeriod || 9;
+
+  function calculateEMA(prices, period) {
+    const ema = [prices[0]];
+    const k = 2 / (period + 1);
+    for (let i = 1; i < prices.length; i++) {
+      ema[i] = prices[i] * k + ema[i-1] * (1 - k);
+    }
+    return ema;
+  }
+
+  const closes = data.map(c => c.close);
+  const emaFast = calculateEMA(closes, fastPeriod);
+  const emaSlow = calculateEMA(closes, slowPeriod);
+  const macd = emaFast.map((f, i) => f - emaSlow[i]);
+  const signal = calculateEMA(macd, signalPeriod);
+
+  for (let i = slowPeriod; i < data.length; i++) {
+    if (macd[i] > signal[i] && macd[i-1] <= signal[i-1]) {
+      signals.push({ type: 'buy', index: i, price: data[i].close, reason: 'MACD golden cross' });
+    } else if (macd[i] < signal[i] && macd[i-1] >= signal[i-1]) {
+      signals.push({ type: 'sell', index: i, price: data[i].close, reason: 'MACD death cross' });
+    } else {
+      signals.push({ type: 'hold', index: i });
+    }
+  }
+  return signals;
+}`,
+      isUserStrategy: false
+    })
+  } else if (instrumentType === 'stock') {
+    recommendations.push({
+      id: 'mean-reversion-rsi',
+      name: 'RSI均值回归策略',
+      type: 'mean_reversion',
+      language: 'javascript',
+      matchScore: 82,
+      reason: 'RSI超买超卖策略适用于波动性较大的股票',
+      stats: { return: 15.2, winRate: 72 },
+      code: `// RSI Mean Reversion Strategy
+function strategy(data, params) {
+  const signals = [];
+  const period = params.period || 14;
+  const overbought = params.overbought || 70;
+  const oversold = params.oversold || 30;
+  const gains = [], losses = [];
+
+  for (let i = 1; i < data.length; i++) {
+    const change = data[i].close - data[i-1].close;
+    gains.push(change > 0 ? change : 0);
+    losses.push(change < 0 ? -change : 0);
+  }
+
+  for (let i = period; i < data.length; i++) {
+    const avgGain = gains.slice(i-period, i).reduce((a,b) => a+b) / period;
+    const avgLoss = losses.slice(i-period, i).reduce((a,b) => a+b) / period;
+    const rsi = avgLoss === 0 ? 100 : 100 - (100 / (1 + avgGain / avgLoss));
+
+    if (rsi < oversold) {
+      signals.push({ type: 'buy', index: i, price: data[i].close, reason: 'RSI oversold (' + rsi.toFixed(1) + ')' });
+    } else if (rsi > overbought) {
+      signals.push({ type: 'sell', index: i, price: data[i].close, reason: 'RSI overbought (' + rsi.toFixed(1) + ')' });
+    } else {
+      signals.push({ type: 'hold', index: i });
+    }
+  }
+  return signals;
+}`,
+      isUserStrategy: false
+    })
+
+    recommendations.push({
+      id: 'trend-breakout',
+      name: '突破趋势策略',
+      type: 'trend',
+      language: 'javascript',
+      matchScore: 75,
+      reason: '突破策略能捕捉强趋势行情',
+      stats: { return: 18.7, winRate: 61 },
+      code: `// Breakout Trend Strategy
+function strategy(data, params) {
+  const signals = [];
+  const lookback = params.lookbackPeriod || 20;
+  const threshold = params.breakoutThreshold || 0.02;
+
+  for (let i = lookback; i < data.length; i++) {
+    const recent = data.slice(i - lookback, i);
+    const maxHigh = Math.max(...recent.map(c => c.high));
+    const minLow = Math.min(...recent.map(c => c.low));
+    const price = data[i].close;
+
+    if (price > maxHigh * (1 + threshold)) {
+      signals.push({ type: 'buy', index: i, price, reason: 'Upside breakout above ' + maxHigh.toFixed(2) });
+    } else if (price < minLow * (1 - threshold)) {
+      signals.push({ type: 'sell', index: i, price, reason: 'Downside breakout below ' + minLow.toFixed(2) });
+    } else {
+      signals.push({ type: 'hold', index: i });
+    }
+  }
+  return signals;
+}`,
+      isUserStrategy: false
+    })
+  } else if (instrumentType === 'futures') {
+    recommendations.push({
+      id: 'arbitrage-spread',
+      name: '期货价差套利策略',
+      type: 'arbitrage',
+      language: 'python',
+      matchScore: 90,
+      reason: '基于价差的期货策略，风险相对较低',
+      stats: { return: 6.8, winRate: 78 },
+      code: `# Futures Spread Strategy
+def strategy(data, params):
+    signals = []
+    threshold = params.get('spreadThreshold', 0.01)
+
+    for i in range(1, len(data)):
+        price = data[i]['close']
+        prev = data[i-1]['close']
+        spread = (price - prev) / prev
+
+        if spread > threshold:
+            signals.append({'type': 'sell', 'index': i, 'price': price, 'reason': f'Spread sell ({spread*100:.2f}%)'})
+        elif spread < -threshold:
+            signals.append({'type': 'buy', 'index': i, 'price': price, 'reason': f'Spread buy ({spread*100:.2f}%)'})
+        else:
+            signals.append({'type': 'hold', 'index': i})
+
+    return signals`,
+      isUserStrategy: false
+    })
+  }
+
+  // Sort: user strategies first (by matchScore desc), then built-in templates
+  recommendations.sort((a, b) => {
+    if (a.isUserStrategy && !b.isUserStrategy) return -1
+    if (!a.isUserStrategy && b.isUserStrategy) return 1
+    return b.matchScore - a.matchScore
+  })
+
+  return recommendations
+}
+
+function selectRecommendedStrategy(strategy) {
+  adaptedStrategy.value = {
+    ...strategy,
+    confidence: strategy.matchScore / 100,
+    description: strategy.reason
+  }
+
+  selectedExistingStrategyId.value = strategy.id
+  strategyStore.selectStrategy(adaptedStrategy.value)
+
+  emit('strategy-selected', adaptedStrategy.value)
+  ElMessage.success(`已选择策略: ${strategy.name}`)
+}
+
+function unapplyStrategy(strategy) {
+  if (adaptedStrategy.value && adaptedStrategy.value.id === strategy.id) {
+    clearStrategy()
+    ElMessage.info(`已取消应用策略: ${strategy.name}`)
+  }
+}
+
+function isStrategyApplied(strategy) {
+  return adaptedStrategy.value && adaptedStrategy.value.id === strategy.id
+}
+
+async function applyStrategy() {
+  if (!adaptedStrategy.value) return
+  
+  applying.value = true
+  try {
+    console.log('🚀 应用策略:', adaptedStrategy.value.name)
+    
+    // 应用策略到交易界面
+    emit('strategy-applied', adaptedStrategy.value)
+    
+    // 生成并传递交易信号
+    await generateAndEmitSignals(adaptedStrategy.value)
+    
+    ElMessage.success(`策略 "${adaptedStrategy.value.name}" 已应用到交易界面`)
+  } catch (error) {
+    console.error('应用策略失败:', error)
+    ElMessage.error('应用策略失败')
+  } finally {
+    applying.value = false
+  }
+}
+
+async function applyRecommendedStrategy(strategy) {
+  try {
+    console.log('🚀 应用推荐策略:', strategy.name)
+    
+    // 先选择策略
+    selectRecommendedStrategy(strategy)
+    
+    // 然后应用策略
+    setTimeout(async () => {
+      await applyStrategy()
+    }, 100)
+  } catch (error) {
+    console.error('应用推荐策略失败:', error)
+    ElMessage.error('应用推荐策略失败: ' + error.message)
+  }
+}
+
+// 生成并发送交易信号
+async function generateAndEmitSignals(strategy) {
+  try {
+    console.log('🔄 生成策略信号:', strategy.name)
+    
+    // 🔥 修改：executeStrategyForSignals 现在返回 { signals, auxiliaryData }
+    const result = await executeStrategyForSignals(strategy)
+    
+    const signals = result.signals || []
+    const auxiliaryData = result.auxiliaryData || {}
+    
+    if (!signals || signals.length === 0) {
+      console.warn('⚠️ 策略没有生成任何信号')
+      ElMessage.warning(`策略 "${strategy.name}" 没有生成交易信号`)
+      
+      // 即使没有信号，也要发送辅助线数据
+      if (Object.keys(auxiliaryData).length > 0) {
+        console.log('📊 虽然没有信号，但有辅助线数据，仍然发送')
+        emit('signals-generated', {
+          strategy: strategy,
+          signals: [],
+          auxiliaryData: auxiliaryData
+        })
+      }
+      return
+    }
+    
+    // 🔥 修改：发送信号和辅助线数据到父组件
+    emit('signals-generated', {
+      strategy: strategy,
+      signals: signals,
+      auxiliaryData: auxiliaryData  // 🔥 新增：传递辅助线数据
+    })
+    
+    console.log('✅ 策略信号已生成并发送:', {
+      signals: signals.length,
+      auxiliaryLines: Object.keys(auxiliaryData).length
+    })
+    
+    // 显示成功消息
+    if (Object.keys(auxiliaryData).length > 0) {
+      ElMessage.success(`策略 "${strategy.name}" 生成了 ${signals.length} 个交易信号和 ${Object.keys(auxiliaryData).length} 条辅助线`)
+    } else {
+      ElMessage.success(`策略 "${strategy.name}" 生成了 ${signals.length} 个交易信号`)
+    }
+    
+  } catch (error) {
+    console.error('❌ 生成策略信号失败:', error)
+    ElMessage.error(`生成策略信号失败: ${error.message}`)
+    
+    // 即使失败也尝试发送空数据，避免界面卡住
+    emit('signals-generated', {
+      strategy: strategy,
+      signals: [],
+      auxiliaryData: {}
+    })
+  }
+}
+
+// 模拟策略执行获取信号
+async function executeStrategyForSignals(strategy) {
+  try {
+    console.log('🔄 执行策略获取信号:', strategy.name)
+    
+    // 生成模拟K线数据
+    const mockKlineData = generateMockKlineData()
+    
+    // 🔥 确保 signals 和 auxiliaryData 始终初始化为正确的类型
+    let signals = []
+    let auxiliaryData = {}
+    
+    // 如果策略有代码，尝试执行实际的策略代码
+    if (strategy.code && strategy.code.includes('function strategy')) {
+      try {
+        console.log('📊 执行实际策略代码:', strategy.name)
+        
+        // 创建策略执行环境
+        const strategyFunction = new Function('data', 'params', `
+          ${strategy.code}
+          return strategy(data, params);
+        `)
+        
+        // 执行策略 - 使用策略的参数或默认参数
+        const params = strategy.parameters || {
+          箱段: 20,
+          交易单位: 1,
+          允许损比: 1/15,
+          初始资金: 50000
+        }
+        
+        const strategyResults = strategyFunction(mockKlineData, params)
+        
+        console.log('📊 策略执行结果类型:', typeof strategyResults, Array.isArray(strategyResults) ? '数组' : '对象')
+        
+        // 🔥 关键修复:处理新旧两种返回格式
+        if (strategyResults && typeof strategyResults === 'object' && !Array.isArray(strategyResults)) {
+          // 新格式：{ signals, auxiliaryData }
+          console.log('✅ 检测到新格式（对象）')
+          
+          // 🔥 确保 signals 是数组
+          const rawSignals = Array.isArray(strategyResults.signals) ? strategyResults.signals : []
+          
+          signals = rawSignals
+            .filter(s => s && (s.type === 'buy' || s.type === 'sell'))
+            .map((signal, index) => ({
+              id: `strategy-signal-${signal.index || index}`,
+              type: signal.type,
+              index: signal.index || index,
+              price: signal.price,
+              time: signal.time || mockKlineData[signal.index]?.time || Date.now(), // 🔥 使用秒级时间戳
+              timestamp: (signal.time || mockKlineData[signal.index]?.time || Date.now()) * 1000, // 🔥 毫秒时间戳用于显示
+              reason: signal.reason || `${strategy.name} - ${signal.type === 'buy' ? '买入' : '卖出'}信号`
+            }))
+          
+          // 🔥 提取辅助线数据
+          auxiliaryData = strategyResults.auxiliaryData || {}
+          
+          console.log('✅ 新格式解析成功:', {
+            signals: signals.length,
+            auxiliaryLines: Object.keys(auxiliaryData).length,
+            auxiliaryLineNames: Object.keys(auxiliaryData)
+          })
+          
+          // 🔥 调试：检查辅助线数据的详细信息
+          if (Object.keys(auxiliaryData).length > 0) {
+            Object.keys(auxiliaryData).forEach(lineName => {
+              const lineData = auxiliaryData[lineName]
+              console.log(`📊 辅助线 "${lineName}":`, {
+                dataPoints: lineData.data?.length || 0,
+                firstPoint: lineData.data?.[0],
+                lastPoint: lineData.data?.[lineData.data.length - 1]
+              })
+            })
+          }
+        } else if (Array.isArray(strategyResults)) {
+          // 旧格式：直接返回信号数组
+          console.log('⚠️ 检测到旧格式（数组）')
+          signals = strategyResults
+            .filter(s => s && (s.type === 'buy' || s.type === 'sell'))
+            .map((signal, index) => ({
+              id: `strategy-signal-${signal.index || index}`,
+              type: signal.type,
+              index: signal.index || index,
+              price: signal.price,
+              time: mockKlineData[signal.index]?.time || Date.now(), // 🔥 使用秒级时间戳
+              timestamp: (mockKlineData[signal.index]?.time || Date.now()) * 1000, // 🔥 毫秒时间戳用于显示
+              reason: signal.reason || `${strategy.name} - ${signal.type === 'buy' ? '买入' : '卖出'}信号`
+            }))
+          
+          auxiliaryData = {}
+          console.log('⚠️ 旧格式不包含辅助线数据')
+        } else {
+          // 🔥 未知格式，使用空数组
+          console.warn('⚠️ 策略返回了未知格式，使用空信号数组')
+          signals = []
+          auxiliaryData = {}
+        }
+        
+        console.log('✅ 策略代码执行成功，生成信号:', signals.length, '个，辅助线:', Object.keys(auxiliaryData).length, '条')
+        
+        // 🔥 新增：详细检查辅助线数据
+        if (Object.keys(auxiliaryData).length > 0) {
+          console.error('🔍🔍🔍 详细检查辅助线数据 🔍🔍🔍')  // 使用 error 确保显眼
+          Object.keys(auxiliaryData).forEach(lineName => {
+            const lineData = auxiliaryData[lineName]
+            console.error(`  📊 ${lineName}:`)
+            console.error(`    - name: ${lineData.name}`)
+            console.error(`    - color: ${lineData.color}`)
+            console.error(`    - data 类型: ${typeof lineData.data}`)
+            console.error(`    - data 是数组: ${Array.isArray(lineData.data)}`)
+            console.error(`    - data 长度: ${lineData.data?.length || 0}`)
+            
+            if (lineData.data && lineData.data.length > 0) {
+              console.error(`    - 第一个数据点:`, lineData.data[0])
+              console.error(`    - 最后一个数据点:`, lineData.data[lineData.data.length - 1])
+            } else {
+              console.error(`    ❌❌❌ data 数组为空！`)
+            }
+          })
+        } else {
+          console.error('❌❌❌ 没有辅助线数据！')
+        }
+        
+      } catch (codeError) {
+        console.warn('⚠️ 策略代码执行失败，使用默认信号生成:', codeError.message)
+        signals = generateDefaultSignals(strategy, mockKlineData)
+        auxiliaryData = {}
+      }
+    } else {
+      // 使用默认信号生成
+      signals = generateDefaultSignals(strategy, mockKlineData)
+      auxiliaryData = {}
+    }
+    
+    console.log('✅ 策略信号生成成功:', signals.length, '个信号，', Object.keys(auxiliaryData).length, '条辅助线')
+    console.log('📍 信号详情:', Array.isArray(signals) ? signals.slice(0, 3).map(s => ({
+      type: s.type,
+      index: s.index,
+      time: new Date(s.time).toLocaleDateString(),
+      price: s.price
+    })) : [])
+    
+    if (Object.keys(auxiliaryData).length > 0) {
+      console.log('📍 辅助线详情:', Object.keys(auxiliaryData).map(key => ({
+        name: key,
+        dataPoints: auxiliaryData[key]?.data?.length || 0
+      })))
+    }
+    
+    // 🔥 返回包含辅助线数据的对象
+    return {
+      signals,
+      auxiliaryData
+    }
+    
+  } catch (error) {
+    console.error('❌ 执行策略获取信号失败:', error)
+    throw error
+  }
+}
+
+// 生成默认信号（当策略代码执行失败时使用）
+function generateDefaultSignals(strategy, mockKlineData) {
+  const signals = []
+  
+  // 确保信号分布在K线数据的有效范围内
+  const validIndexes = []
+  const startIndex = Math.max(5, Math.floor(mockKlineData.length * 0.1)) // 从10%位置开始
+  const endIndex = Math.min(mockKlineData.length - 5, Math.floor(mockKlineData.length * 0.9)) // 到90%位置结束
+  
+  if (strategy.type === 'trend') {
+    // 趋势策略信号 - 分布更均匀
+    const signalCount = 6
+    for (let i = 0; i < signalCount; i++) {
+      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
+      validIndexes.push(index)
+    }
+  } else if (strategy.type === 'momentum') {
+    // 动量策略信号
+    const signalCount = 5
+    for (let i = 0; i < signalCount; i++) {
+      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
+      validIndexes.push(index)
+    }
+  } else {
+    // 默认信号生成
+    const signalCount = 8
+    for (let i = 0; i < signalCount; i++) {
+      const index = startIndex + Math.floor((endIndex - startIndex) * i / (signalCount - 1))
+      validIndexes.push(index)
+    }
+  }
+  
+  // 为每个有效索引生成信号
+  validIndexes.forEach((index, i) => {
+    const klineItem = mockKlineData[index]
+    const signalType = i % 2 === 0 ? 'buy' : 'sell'
+    
+    signals.push({
+      id: `signal-${index}`,
+      type: signalType,
+      index: index,
+      price: klineItem.close,
+      time: klineItem.time, // 使用K线的确切时间
+      timestamp: klineItem.time,
+      reason: `${strategy.name} - ${signalType === 'buy' ? '买入' : '卖出'}信号 (第${index}根K线)`
+    })
+  })
+  
+  return signals
+}
+
+// 生成模拟K线数据
+function generateMockKlineData() {
+  const data = []
+  // 🔥 关键修复：使用与 SimpleTradingInterface 相同的基础价格
+  // 这样策略计算的辅助线价格范围就会与图表K线一致
+  let basePrice = 10  // 🔥 改为10，与图表显示一致
+  const now = Math.floor(Date.now() / 1000) // 🔥 修复：使用秒级时间戳，与测试页面一致
+  
+  // 🔥 生成更多数据点以匹配图表（60根K线）
+  for (let i = 0; i < 60; i++) {
+    const time = now - (60 - i) * 24 * 60 * 60 // 🔥 修复：秒级时间戳（不是毫秒）
+    const change = (Math.random() - 0.5) * 0.4  // 🔥 调整波动率以匹配基础价格10
+    const open = basePrice
+    const close = open + change
+    const high = Math.max(open, close) + Math.random() * 0.2
+    const low = Math.min(open, close) - Math.random() * 0.2
+    
+    data.push({
+      time: time, // 🔥 秒级时间戳，用于图表显示
+      timestamp: time, // 🔥 秒级时间戳
+      index: i, // 添加索引
+      open: parseFloat(open.toFixed(2)),
+      high: parseFloat(high.toFixed(2)),
+      low: parseFloat(low.toFixed(2)),
+      close: parseFloat(close.toFixed(2))
+    })
+    
+    basePrice = close
+  }
+  
+  console.log('📊 生成K线数据:', data.length, '条，时间范围:', new Date(data[0].time * 1000).toLocaleDateString(), '到', new Date(data[data.length-1].time * 1000).toLocaleDateString())
+  console.log('📊 价格范围:', Math.min(...data.map(d => d.low)).toFixed(2), '-', Math.max(...data.map(d => d.high)).toFixed(2))
+  console.log('📊 时间格式: 秒级时间戳 (与 lightweight-charts 兼容)')
+  return data
+}
+
+function clearStrategy() {
+  adaptedStrategy.value = null
+  selectedExistingStrategyId.value = null
+  strategyStore.selectStrategy(null)
+  emit('strategy-selected', null)
+}
+
+function refreshRecommendations() {
+  loadRecommendations()
+}
+
+// 策略创建相关方法
+async function analyzeCode() {
+  if (!strategyCode.value.trim()) {
+    ElMessage.warning('请先输入策略代码')
+    return
+  }
+
+  analyzing.value = true
+  try {
+    const response = await axios.post('/api/strategy/analyze', {
+      code: strategyCode.value,
+      name: manualConfig.value.name,
+      description: ''
+    }, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+    })
+
+    if (response.data.success) {
+      analysisResult.value = response.data.data.analysis
+      
+      // 如果置信度高，自动应用配置
+      if (analysisResult.value.confidence > 0.7) {
+        showManualConfig.value = false
+        ElMessage.success('智能分析完成，已自动配置')
+      } else {
+        ElMessage.info('智能分析完成，建议手动确认配置')
+      }
+    } else {
+      throw new Error(response.data.message)
+    }
+  } catch (error) {
+    console.error('智能分析失败:', error)
+    ElMessage.error('智能分析失败: ' + error.message)
+  } finally {
+    analyzing.value = false
+  }
+}
+
+async function createIntelligentStrategy() {
+  creating.value = true
+  try {
+    let strategyConfig
+    
+    if (analysisResult.value && !showManualConfig.value) {
+      // 使用智能配置
+      strategyConfig = {
+        ...analysisResult.value.autoConfig,
+        code: strategyCode.value
+      }
+    } else {
+      // 使用手动配置
+      strategyConfig = {
+        name: manualConfig.value.name || '自定义策略',
+        type: manualConfig.value.type,
+        language: manualConfig.value.language,
+        code: strategyCode.value,
+        description: editingStrategy.value ? editingStrategy.value.description : '手动创建的策略',
+        parameters: editingStrategy.value ? editingStrategy.value.parameters : {}
+      }
+    }
+    
+    let newStrategy
+    if (editingStrategy.value) {
+      // 更新现有策略
+      newStrategy = await strategyStore.updateStrategy(editingStrategy.value.id, strategyConfig)
+      ElMessage.success(`策略 "${strategyConfig.name}" 更新成功`)
+    } else {
+      // 创建新策略
+      newStrategy = await strategyStore.createStrategy(strategyConfig)
+      ElMessage.success(`策略 "${strategyConfig.name}" 创建成功`)
+    }
+    
+    // 自动选择新创建/更新的策略
+    adaptedStrategy.value = {
+      ...newStrategy,
+      confidence: analysisResult.value?.confidence || 0.8,
+      matchScore: 95,
+      reason: editingStrategy.value ? '已更新的策略' : '新创建的策略'
+    }
+
+    selectedExistingStrategyId.value = newStrategy.id
+    strategyStore.selectStrategy(adaptedStrategy.value)
+    
+    showStrategyCreator.value = false
+    resetCreatorForm()
+    
+    emit('strategy-selected', adaptedStrategy.value)
+    
+  } catch (error) {
+    console.error(editingStrategy.value ? '更新策略失败:' : '创建策略失败:', error)
+    ElMessage.error((editingStrategy.value ? '更新策略失败: ' : '创建策略失败: ') + error.message)
+  } finally {
+    creating.value = false
+  }
+}
+
+// 🔥 修改：加载用户创建的策略作为模板
+async function loadStrategyTemplates() {
+  try {
+    console.log('📋 加载用户策略作为模板...')
+    
+    // 从 strategyStore 加载用户创建的策略
+    if (strategyStore.strategies.length === 0) {
+      await strategyStore.loadStrategies()
+    }
+    
+    // 将用户策略转换为模板格式
+    strategyTemplates.value = strategyStore.strategies.map(strategy => ({
+      id: strategy.id,
+      name: strategy.name,
+      description: strategy.description || '暂无描述',
+      code: strategy.code,
+      type: strategy.type || 'trend',
+      language: strategy.language || 'javascript',
+      createdAt: strategy.createdAt,
+      parameters: strategy.parameters || {}
+    }))
+    
+    console.log('✅ 已加载用户策略作为模板:', strategyTemplates.value.length, '个')
+  } catch (error) {
+    console.error('❌ 加载策略模板失败:', error)
+    ElMessage.error('加载策略失败: ' + error.message)
+  }
+}
+
+function normalizeExistingStrategy(strategy) {
+  if (!strategy || typeof strategy !== 'object') return null
+  return {
+    id: strategy.id,
+    name: strategy.name || 'Unnamed Strategy',
+    description: strategy.description || '暂无描述',
+    code: strategy.code || '',
+    type: strategy.type || 'trend',
+    language: strategy.language || 'javascript',
+    parameters: strategy.parameters || {},
+    createdAt: strategy.createdAt || strategy.updatedAt
+  }
+}
+
+function normalizeStrategyId(strategyId) {
+  if (strategyId === null || strategyId === undefined || strategyId === '') return null
+  return String(strategyId)
+}
+
+function findStrategyById(strategyId, source = []) {
+  const normalizedTargetId = normalizeStrategyId(strategyId)
+  if (!normalizedTargetId) return null
+  const list = Array.isArray(source) ? source : []
+  return list.find(item => normalizeStrategyId(item?.id) === normalizedTargetId) || null
+}
+
+function mergeStrategySources(...sources) {
+  const merged = []
+  const seen = new Set()
+
+  for (const source of sources) {
+    const list = Array.isArray(source) ? source : []
+    for (const item of list) {
+      const normalized = normalizeExistingStrategy(item)
+      if (!normalized) continue
+      const key = normalized.id !== undefined && normalized.id !== null
+        ? `id:${normalized.id}`
+        : `name:${normalized.name}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(normalized)
+      }
+    }
+  }
+
+  return merged
+}
+
+// 🔥 新增：加载已有策略列表
+async function loadExistingStrategies() {
+  loadingExistingStrategies.value = true
+  try {
+    console.log('📋 加载已有策略列表...')
+    
+    // 从 strategyStore 加载用户创建的策略
+    if (strategyStore.strategies.length === 0) {
+      await strategyStore.loadStrategies()
+    }
+    
+    const storeStrategies = ensureArray(strategyStore.strategies, [], 'strategyStore.strategies')
+    const replayAndExternal = ensureArray(props.externalStrategies, [], 'externalStrategies')
+
+    existingStrategies.value = mergeStrategySources(storeStrategies, replayAndExternal)
+
+    if (strategyStore.selectedStrategy) {
+      const selected = findStrategyById(strategyStore.selectedStrategy.id, existingStrategies.value)
+      if (selected) {
+        selectedExistingStrategyId.value = selected.id
+      }
+    }
+    
+    console.log('✅ 已加载已有策略:', existingStrategies.value.length, '个')
+  } catch (error) {
+    console.error('❌ 加载已有策略失败:', error)
+    ElMessage.error('加载策略列表失败: ' + error.message)
+    // 🔥 失败时确保使用空数组
+    existingStrategies.value = []
+  } finally {
+    loadingExistingStrategies.value = false
+  }
+}
+
+// 🔥 新增：处理已有策略选择
+async function handleExistingStrategySelect(strategyId) {
+  if (!strategyId) {
+    // 清空选择
+    strategyStore.selectStrategy(null)
+    adaptedStrategy.value = null
+    emit('strategy-selected', null)
+    return
+  }
+  
+  try {
+    // 🔥 使用 ensureArray 确保 existingStrategies.value 是数组
+    const strategies = ensureArray(existingStrategies.value, [], 'existingStrategies')
+    const strategy = findStrategyById(strategyId, strategies)
+    if (!strategy) {
+      ElMessage.error('策略不存在')
+      return
+    }
+    
+    console.log('⚡ 选择已有策略:', strategy.name)
+    
+    // 设置为当前适配策略
+    adaptedStrategy.value = {
+      ...strategy,
+      confidence: 1.0, // 用户主动选择，置信度100%
+      matchScore: 100,
+      reason: '用户手动选择'
+    }
+
+    strategyStore.selectStrategy(adaptedStrategy.value)
+    
+    // 发送策略选择事件
+    emit('strategy-selected', adaptedStrategy.value)
+    
+    // 自动应用策略
+    ElMessage.success(`已选择策略: ${strategy.name}，正在应用...`)
+    
+    // 延迟一下再应用，让用户看到选择成功的提示
+    setTimeout(async () => {
+      await applyStrategy()
+    }, 300)
+    
+  } catch (error) {
+    console.error('❌ 选择策略失败:', error)
+    ElMessage.error('选择策略失败: ' + error.message)
+  }
+}
+
+function loadTemplate() {
+  showTemplateSelector.value = true
+}
+
+function selectTemplate(template) {
+  strategyCode.value = template.code
+  manualConfig.value.name = template.name
+  manualConfig.value.type = template.type || 'trend'
+  manualConfig.value.language = template.language || 'javascript'
+  
+  showTemplateSelector.value = false
+  ElMessage.success('模板已加载')
+}
+
+// 策略编辑方法
+function editCurrentStrategy() {
+  if (!adaptedStrategy.value) {
+    ElMessage.warning('请先选择一个策略')
+    return
+  }
+  
+  console.log('编辑策略:', adaptedStrategy.value)
+  
+  // 设置编辑模式
+  editingStrategy.value = { ...adaptedStrategy.value }
+  
+  // 填充表单数据 - 重要：加载策略的实际代码
+  strategyCode.value = adaptedStrategy.value.code || getDefaultStrategyCode(adaptedStrategy.value.type, adaptedStrategy.value.language)
+  manualConfig.value = {
+    name: adaptedStrategy.value.name,
+    type: adaptedStrategy.value.type || 'trend',
+    language: adaptedStrategy.value.language || 'javascript'
+  }
+  
+  // 清除分析结果，因为我们要编辑现有策略
+  analysisResult.value = null
+  showManualConfig.value = true // 编辑时显示手动配置
+  
+  // 显示编辑对话框
+  showStrategyCreator.value = true
+  
+  ElMessage.info(`正在编辑策略: ${adaptedStrategy.value.name}`)
+}
+
+function editRecommendedStrategy(strategy) {
+  console.log('编辑推荐策略:', strategy)
+  
+  // 设置编辑模式
+  editingStrategy.value = { ...strategy }
+  
+  // 填充表单数据 - 重要：加载策略的实际代码
+  strategyCode.value = strategy.code || getDefaultStrategyCode(strategy.type, strategy.language)
+  manualConfig.value = {
+    name: strategy.name,
+    type: strategy.type || 'trend',
+    language: strategy.language || 'javascript'
+  }
+  
+  // 清除分析结果，显示手动配置以便编辑
+  analysisResult.value = null
+  showManualConfig.value = true
+  
+  // 显示编辑对话框
+  showStrategyCreator.value = true
+  
+  ElMessage.info(`正在编辑策略: ${strategy.name}`)
+}
+
+// 获取默认策略代码的辅助函数
+function getDefaultStrategyCode(type, language) {
+  const templates = {
+    javascript: {
+      trend: `// 趋势策略 - JavaScript
+function strategy(data, params) {
+  const signals = [];
+  const maPeriod = params.maPeriod || 20;
+  
+  // 计算移动平均线
+  for (let i = maPeriod; i < data.length; i++) {
+    const ma = data.slice(i - maPeriod, i).reduce((sum, candle) => sum + candle.close, 0) / maPeriod;
+    const currentPrice = data[i].close;
+    
+    if (currentPrice > ma * 1.02) {
+      signals.push({
+        type: 'buy',
+        index: i,
+        price: currentPrice,
+        reason: '价格突破均线'
+      });
+    } else if (currentPrice < ma * 0.98) {
+      signals.push({
+        type: 'sell',
+        index: i,
+        price: currentPrice,
+        reason: '价格跌破均线'
+      });
+    } else {
+      signals.push({type: 'hold', index: i});
+    }
+  }
+  
+  return signals;
+}`,
+      momentum: `// 动量策略 - JavaScript
+function strategy(data, params) {
+  const signals = [];
+  const period = params.period || 14;
+  
+  for (let i = period; i < data.length; i++) {
+    const currentPrice = data[i].close;
+    const pastPrice = data[i - period].close;
+    const momentum = (currentPrice - pastPrice) / pastPrice;
+    
+    if (momentum > 0.05) {
+      signals.push({
+        type: 'buy',
+        index: i,
+        price: currentPrice,
+        reason: '强势动量买入'
+      });
+    } else if (momentum < -0.05) {
+      signals.push({
+        type: 'sell',
+        index: i,
+        price: currentPrice,
+        reason: '弱势动量卖出'
+      });
+    } else {
+      signals.push({type: 'hold', index: i});
+    }
+  }
+  
+  return signals;
+}`
+    },
+    python: {
+      trend: `# 趋势策略 - Python
+def strategy(data, params):
+    signals = []
+    ma_period = params.get('maPeriod', 20)
+    
+    for i in range(ma_period, len(data)):
+        ma = sum(candle['close'] for candle in data[i-ma_period:i]) / ma_period
+        current_price = data[i]['close']
+        
+        if current_price > ma * 1.02:
+            signals.append({
+                'type': 'buy',
+                'index': i,
+                'price': current_price,
+                'reason': '价格突破均线'
+            })
+        elif current_price < ma * 0.98:
+            signals.append({
+                'type': 'sell',
+                'index': i,
+                'price': current_price,
+                'reason': '价格跌破均线'
+            })
+        else:
+            signals.append({'type': 'hold', 'index': i})
+    
+    return signals`,
+      momentum: `# 动量策略 - Python
+def strategy(data, params):
+    signals = []
+    period = params.get('period', 14)
+    
+    for i in range(period, len(data)):
+        current_price = data[i]['close']
+        past_price = data[i - period]['close']
+        momentum = (current_price - past_price) / past_price
+        
+        if momentum > 0.05:
+            signals.append({
+                'type': 'buy',
+                'index': i,
+                'price': current_price,
+                'reason': '强势动量买入'
+            })
+        elif momentum < -0.05:
+            signals.append({
+                'type': 'sell',
+                'index': i,
+                'price': current_price,
+                'reason': '弱势动量卖出'
+            })
+        else:
+            signals.append({'type': 'hold', 'index': i})
+    
+    return signals`
+    }
+  }
+  
+  return templates[language]?.[type] || templates.javascript?.trend || ''
+}
+
+function resetCreatorForm() {
+  strategyCode.value = ''
+  analysisResult.value = null
+  showManualConfig.value = false
+  editingStrategy.value = null // 重置编辑状态
+  manualConfig.value = {
+    name: '',
+    type: 'trend',
+    language: 'javascript'
+  }
+}
+
+function handleCreatorClose() {
+  showStrategyCreator.value = false
+  resetCreatorForm()
+}
+
+// 辅助方法
+function getStrategyTypeColor(type) {
+  const colors = {
+    trend: 'success',
+    mean_reversion: 'warning',
+    momentum: 'primary',
+    arbitrage: 'info',
+    market_making: 'danger',
+    other: 'default'
+  }
+  return colors[type] || 'default'
+}
+
+function getStrategyTypeLabel(type) {
+  const labels = {
+    trend: '趋势策略',
+    mean_reversion: '均值回归',
+    momentum: '动量策略',
+    arbitrage: '套利策略',
+    market_making: '做市策略',
+    other: '其他'
+  }
+  return labels[type] || type
+}
+
+function getLanguageLabel(language) {
+  const labels = {
+    javascript: 'JavaScript',
+    python: 'Python'
+  }
+  return labels[language] || language
+}
+
+// 🔥 新增：获取语言标签颜色
+function getLanguageColor(language) {
+  const colors = {
+    javascript: 'warning',
+    python: 'success'
+  }
+  return colors[language] || 'info'
+}
+
+function getComplexityType(complexity) {
+  const types = {
+    simple: 'success',
+    intermediate: 'warning',
+    advanced: 'danger'
+  }
+  return types[complexity] || 'info'
+}
+
+function getComplexityLabel(complexity) {
+  const labels = {
+    simple: '简单',
+    intermediate: '中等',
+    advanced: '高级'
+  }
+  return labels[complexity] || complexity
+}
+
+function getConfidenceType(confidence) {
+  if (confidence >= 0.8) return 'success'
+  if (confidence >= 0.6) return 'warning'
+  return 'danger'
+}
+
+function getProfitClass(profit) {
+  if (profit > 0) return 'profit-positive'
+  if (profit < 0) return 'profit-negative'
+  return 'profit-neutral'
+}
+
+// 🔥 新增：格式化日期
+function formatDate(date) {
+  if (!date) return '-'
+  const d = new Date(date)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// 🔥 新增：显示参数设置对话框
+function showParametersDialog() {
+  if (!adaptedStrategy.value) {
+    ElMessage.warning('请先选择一个策略')
+    return
+  }
+  
+  // 加载当前策略的参数
+  const currentParams = adaptedStrategy.value.parameters || {}
+  
+  // 设置默认参数
+  parametersForm.value = {
+    箱段: currentParams.箱段 || 20,
+    交易单位: currentParams.交易单位 || 1,
+    允许损比: currentParams.允许损比 || 0.0667,
+    初始资金: currentParams.初始资金 || 50000
+  }
+  
+  // 更新 JSON 字符串
+  parametersJsonStr.value = JSON.stringify(parametersForm.value, null, 2)
+  
+  showParametersEditor.value = true
+  
+  console.log('📝 打开参数编辑器，当前参数:', parametersForm.value)
+}
+
+// 🔥 新增：保存参数
+async function saveParameters() {
+  try {
+    // 尝试从 JSON 字符串解析参数
+    let newParams
+    try {
+      newParams = JSON.parse(parametersJsonStr.value)
+    } catch (jsonError) {
+      // 如果 JSON 解析失败，使用表单数据
+      newParams = { ...parametersForm.value }
+    }
+    
+    // 验证参数
+    if (!newParams.箱段 || newParams.箱段 < 5 || newParams.箱段 > 100) {
+      ElMessage.error('箱段参数无效，应在 5-100 之间')
+      return
+    }
+    
+    // 更新策略参数
+    adaptedStrategy.value.parameters = newParams
+    
+    console.log('✅ 参数已更新:', newParams)
+    
+    // 关闭对话框
+    showParametersEditor.value = false
+    
+    // 提示用户重新应用策略
+    ElMessage.success('参数已保存，请点击"应用策略"按钮使参数生效')
+    
+    // 如果策略已经应用，自动重新应用
+    if (applying.value === false) {
+      setTimeout(() => {
+        applyStrategy()
+      }, 500)
+    }
+    
+  } catch (error) {
+    console.error('❌ 保存参数失败:', error)
+    ElMessage.error('保存参数失败: ' + error.message)
+  }
+}
+
+// 🔥 新增：重置参数为默认值
+function resetParameters() {
+  parametersForm.value = {
+    箱段: 20,
+    交易单位: 1,
+    允许损比: 0.0667,
+    初始资金: 50000
+  }
+  
+  parametersJsonStr.value = JSON.stringify(parametersForm.value, null, 2)
+  
+  ElMessage.info('参数已重置为默认值')
+}
+
+// 🔥 新增：监听表单变化，同步更新 JSON 字符串
+watch(parametersForm, (newValue) => {
+  try {
+    parametersJsonStr.value = JSON.stringify(newValue, null, 2)
+  } catch (error) {
+    console.warn('更新 JSON 字符串失败:', error)
+  }
+}, { deep: true })
+
+// 🔥 新增：监听 JSON 字符串变化，同步更新表单
+watch(parametersJsonStr, (newValue) => {
+  try {
+    const parsed = JSON.parse(newValue)
+    if (parsed.箱段) parametersForm.value.箱段 = parsed.箱段
+    if (parsed.交易单位) parametersForm.value.交易单位 = parsed.交易单位
+    if (parsed.允许损比) parametersForm.value.允许损比 = parsed.允许损比
+    if (parsed.初始资金) parametersForm.value.初始资金 = parsed.初始资金
+  } catch (error) {
+    // JSON 解析失败，忽略
+  }
+})
+
+</script>
+
+<style scoped>
+.intelligent-strategy-selector {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #111;
+  color: #fff;
+}
+
+.selector-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 15px;
+  border-bottom: 1px solid #333;
+  background: linear-gradient(to bottom, #2a2a2a, #1a1a1a);
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title {
+  font-weight: bold;
+  color: #00aaff;
+  font-size: 14px;
+}
+
+/* 适配策略卡片 */
+.adapted-strategy {
+  padding: 15px;
+}
+
+.strategy-card {
+  background: 
+    linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(59, 130, 246, 0.08)),
+    repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 2px,
+      rgba(34, 197, 94, 0.03) 2px,
+      rgba(34, 197, 94, 0.03) 4px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(59, 130, 246, 0.03) 2px,
+      rgba(59, 130, 246, 0.03) 4px
+    );
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  border-radius: 8px;
+  padding: 15px;
+  box-shadow: 
+    0 4px 12px rgba(34, 197, 94, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  position: relative;
+  overflow: hidden;
+}
+
+.strategy-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-image: 
+    /* K线图案 */
+    linear-gradient(to top, transparent 45%, rgba(34, 197, 94, 0.15) 48%, rgba(34, 197, 94, 0.15) 52%, transparent 55%),
+    linear-gradient(to top, transparent 60%, rgba(239, 68, 68, 0.15) 63%, rgba(239, 68, 68, 0.15) 67%, transparent 70%),
+    linear-gradient(to top, transparent 30%, rgba(34, 197, 94, 0.15) 33%, rgba(34, 197, 94, 0.15) 37%, transparent 40%),
+    /* 数据点 */
+    radial-gradient(circle at 15% 25%, rgba(59, 130, 246, 0.2) 2px, transparent 2px),
+    radial-gradient(circle at 35% 45%, rgba(34, 197, 94, 0.2) 2px, transparent 2px),
+    radial-gradient(circle at 55% 35%, rgba(59, 130, 246, 0.2) 2px, transparent 2px),
+    radial-gradient(circle at 75% 55%, rgba(34, 197, 94, 0.2) 2px, transparent 2px),
+    radial-gradient(circle at 85% 40%, rgba(59, 130, 246, 0.2) 2px, transparent 2px);
+  background-size: 
+    20px 100%,
+    20px 100%,
+    20px 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%;
+  background-position: 
+    10% 0,
+    30% 0,
+    50% 0,
+    0 0,
+    0 0,
+    0 0,
+    0 0,
+    0 0;
+  opacity: 0.4;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.strategy-card::after {
+  content: '📈';
+  position: absolute;
+  right: 15px;
+  top: 15px;
+  font-size: 48px;
+  opacity: 0.08;
+  z-index: 0;
+}
+
+.strategy-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.strategy-info {
+  margin-bottom: 12px;
+}
+
+.strategy-name {
+  font-size: 14px;
+  font-weight: bold;
+  color: #10b981;
+  margin-bottom: 8px;
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.3);
+}
+
+.strategy-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.confidence {
+  font-size: 12px;
+  color: #888;
+}
+
+.strategy-description {
+  font-size: 12px;
+  color: #ccc;
+  line-height: 1.4;
+}
+
+.strategy-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 推荐策略列表 */
+.strategy-recommendations {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.recommendations-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 15px;
+  border-bottom: 1px solid #333;
+  background: #1a1a1a;
+  font-size: 13px;
+  color: #ccc;
+}
+
+.loading-state {
+  padding: 15px;
+}
+
+.recommendations-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.recommendation-item {
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 8px;
+  transition: all 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recommendation-item:hover {
+  border-color: #555;
+  background: #222;
+}
+
+.recommendation-content {
+  display: flex;
+  justify-content: space-between;
+  cursor: pointer;
+  flex: 1;
+}
+
+.recommendation-info {
+  flex: 1;
+}
+
+.recommendation-name {
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.recommendation-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.match-score {
+  font-size: 11px;
+  color: #00aaff;
+  font-weight: 600;
+}
+
+.recommendation-reason {
+  font-size: 11px;
+  color: #888;
+  line-height: 1.3;
+}
+
+.recommendation-stats {
+  display: flex;
+  gap: 15px;
+  font-size: 11px;
+  min-width: 120px;
+}
+
+.recommendation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid #333;
+}
+
+.recommendation-actions .el-button {
+  padding: 4px 8px;
+  font-size: 11px;
+  height: auto;
+  min-height: 24px;
+}
+
+.recommendation-actions .el-button .el-icon {
+  font-size: 12px;
+}
+
+.stat-item {
+  display: flex;
+  gap: 4px;
+}
+
+.stat-item .label {
+  color: #888;
+}
+
+.stat-item .value {
+  color: #ccc;
+  font-weight: 600;
+}
+
+.profit-positive {
+  color: #ff4444 !important;
+}
+
+.profit-negative {
+  color: #00aa00 !important;
+}
+
+.empty-recommendations {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 30px;
+  gap: 15px;
+}
+
+/* 策略创建对话框 */
+.strategy-creator {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.code-input-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.section-title {
+  font-weight: bold;
+  color: #00aaff;
+}
+
+.code-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.code-input {
+  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+}
+
+/* 分析结果样式 */
+.analysis-result {
+  background: rgba(0, 170, 255, 0.1);
+  border: 1px solid #00aaff;
+  border-radius: 6px;
+  padding: 15px;
+}
+
+.analysis-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: bold;
+  color: #00aaff;
+}
+
+.analysis-details {
+  margin-bottom: 15px;
+}
+
+.detail-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.detail-row .label {
+  color: #ccc;
+  min-width: 80px;
+}
+
+.confidence-text {
+  color: #888;
+  font-size: 12px;
+}
+
+.tag-item {
+  margin-right: 4px;
+}
+
+.auto-config-preview {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  padding: 10px;
+  margin-bottom: 15px;
+}
+
+.preview-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #00aaff;
+  margin-bottom: 8px;
+}
+
+.config-item {
+  display: flex;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.config-label {
+  color: #888;
+  min-width: 80px;
+}
+
+.config-value {
+  color: #ccc;
+  flex: 1;
+}
+
+.recommendations {
+  margin-bottom: 15px;
+}
+
+.recommendations-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #00aaff;
+  margin-bottom: 8px;
+}
+
+.recommendation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.recommendation.warning {
+  background: rgba(255, 193, 7, 0.1);
+  color: #ffc107;
+}
+
+.recommendation.success {
+  background: rgba(40, 167, 69, 0.1);
+  color: #28a745;
+}
+
+.recommendation.info {
+  background: rgba(23, 162, 184, 0.1);
+  color: #17a2b8;
+}
+
+/* 手动配置 */
+.manual-config {
+  border-top: 1px solid #333;
+  padding-top: 15px;
+}
+
+.config-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+}
+
+.config-title {
+  font-weight: bold;
+  color: #ccc;
+}
+
+/* 模板列表 */
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.template-item {
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 15px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.template-item:hover {
+  border-color: #555;
+  background: #222;
+}
+
+.template-name {
+  font-size: 14px;
+  font-weight: bold;
+  color: #fff;
+  margin-bottom: 8px;
+}
+
+.template-description {
+  font-size: 12px;
+  color: #888;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+.template-meta {
+  display: flex;
+  gap: 8px;
+}
+
+/* Element Plus 样式覆盖 */
+:deep(.el-dialog) {
+  background: #1a1a1a;
+  border: 1px solid #333;
+}
+
+:deep(.el-dialog__header) {
+  background: #222;
+  border-bottom: 1px solid #333;
+}
+
+:deep(.el-dialog__title) {
+  color: #fff;
+}
+
+:deep(.el-dialog__body) {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+:deep(.el-form-item__label) {
+  color: #ccc;
+}
+
+:deep(.el-input__wrapper) {
+  background: #222;
+  border-color: #444;
+}
+
+:deep(.el-input__inner) {
+  color: #fff;
+}
+
+:deep(.el-textarea__inner) {
+  background: #222;
+  border-color: #444;
+  color: #fff;
+}
+
+:deep(.el-select .el-input__wrapper) {
+  background: #222;
+  border-color: #444;
+}
+
+:deep(.el-button) {
+  background: #333;
+  border-color: #555;
+  color: #ccc;
+}
+
+:deep(.el-button:hover) {
+  background: #555;
+  border-color: #777;
+}
+
+:deep(.el-button--primary) {
+  background: #00aaff;
+  border-color: #00aaff;
+}
+
+:deep(.el-button--success) {
+  background: #00aa00;
+  border-color: #00aa00;
+}
+
+:deep(.el-tag) {
+  background: rgba(0, 170, 0, 0.2);
+  border-color: #00aa00;
+  color: #00aa00;
+}
+
+:deep(.el-empty) {
+  color: #888;
+}
+
+/* 滚动条样式 */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #777;
+}
+
+/* 🔥 新增：参数显示样式 */
+.strategy-parameters {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #333;
+}
+
+.parameters-title {
+  font-size: 11px;
+  color: #888;
+  margin-bottom: 5px;
+}
+
+.parameters-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.param-item {
+  font-size: 11px;
+  color: #00aaff;
+  background: rgba(0, 170, 255, 0.1);
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 170, 255, 0.3);
+}
+
+/* 🔥 新增：参数编辑器样式 */
+.parameters-editor {
+  padding: 10px 0;
+}
+
+.param-hint {
+  font-size: 11px;
+  color: #888;
+  margin-top: 4px;
+  line-height: 1.3;
+}
+
+.parameters-json {
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid #333;
+}
+
+.json-title {
+  font-size: 12px;
+  color: #ccc;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+:deep(.el-input-number) {
+  width: 100%;
+}
+
+:deep(.el-input-number .el-input__inner) {
+  text-align: left;
+}
+
+</style>

@@ -1,0 +1,428 @@
+[2026-05-01 20:11:55] Restored 25/25 files
+  backend/scripts/seed.js
+  backend/src/models/Strategy.js
+  backend/src/routes/admin.js
+  backend/src/routes/futuresTickData.js
+  backend/src/routes/settings.js
+  backend/src/routes/strategy.js
+  backend/src/routes/trade.js
+  backend/src/services/klineDataService.js
+  backend/src/services/strategyEngine.js
+  backend/src/services/systemSettingService.js
+  docker-compose.yml
+  frontend/src/components/EnhancedTradingPanel.vue
+  frontend/src/components/IntelligentStrategySelector.vue
+  frontend/src/components/ModernTradingPanel.vue
+  frontend/src/components/ProfessionalTradingChart.vue
+  frontend/src/components/SimpleTradingInterface.vue
+  frontend/src/components/TradingAgentsBotSimple.vue
+  frontend/src/views/About.vue
+  frontend/src/views/BacktestDetail.vue
+  frontend/src/views/Dashboard.vue
+  frontend/src/views/DataReplay.vue
+  frontend/src/views/Profile.vue
+  frontend/src/views/Strategies.vue
+  frontend/src/views/Trading.vue
+  frontend/src/views/admin/Dashboard.vue
+[2026-05-01 20:32:09] Restored 26/26 files
+  __DELETE_MANIFEST__.json
+  backend/scripts/seed.js
+  backend/src/models/Strategy.js
+  backend/src/routes/admin.js
+  backend/src/routes/futuresTickData.js
+  backend/src/routes/settings.js
+  backend/src/routes/strategy.js
+  backend/src/routes/trade.js
+  backend/src/services/klineDataService.js
+  backend/src/services/strategyEngine.js
+  backend/src/services/systemSettingService.js
+  docker-compose.yml
+  frontend/src/components/EnhancedTradingPanel.vue
+  frontend/src/components/IntelligentStrategySelector.vue
+  frontend/src/components/ModernTradingPanel.vue
+  frontend/src/components/ProfessionalTradingChart.vue
+  frontend/src/components/SimpleTradingInterface.vue
+  frontend/src/components/TradingAgentsBotSimple.vue
+  frontend/src/views/About.vue
+  frontend/src/views/BacktestDetail.vue
+  frontend/src/views/Dashboard.vue
+  frontend/src/views/DataReplay.vue
+  frontend/src/views/Profile.vue
+  frontend/src/views/Strategies.vue
+  frontend/src/views/Trading.vue
+  frontend/src/views/admin/Dashboard.vue
+[2026-05-01 20:47:03] Restored 26/26 files
+  __DELETE_MANIFEST__.json
+  backend/scripts/seed.js
+  backend/src/models/Strategy.js
+  backend/src/routes/admin.js
+  backend/src/routes/futuresTickData.js
+  backend/src/routes/settings.js
+  backend/src/routes/strategy.js
+  backend/src/routes/trade.js
+  backend/src/services/klineDataService.js
+  backend/src/services/strategyEngine.js
+  backend/src/services/systemSettingService.js
+  docker-compose.yml
+  frontend/src/components/EnhancedTradingPanel.vue
+  frontend/src/components/IntelligentStrategySelector.vue
+  frontend/src/components/ModernTradingPanel.vue
+  frontend/src/components/ProfessionalTradingChart.vue
+  frontend/src/components/SimpleTradingInterface.vue
+  frontend/src/components/TradingAgentsBotSimple.vue
+  frontend/src/views/About.vue
+  frontend/src/views/BacktestDetail.vue
+  frontend/src/views/Dashboard.vue
+  frontend/src/views/DataReplay.vue
+  frontend/src/views/Profile.vue
+  frontend/src/views/Strategies.vue
+  frontend/src/views/Trading.vue
+  frontend/src/views/admin/Dashboard.vue
+[2026-05-01 20:54:54] Restored 26 files, deleted 73 files
+  + _cleanup_orphans.ps1
+  + backend/scripts/seed.js
+  + backend/src/models/Strategy.js
+  + backend/src/routes/admin.js
+  + backend/src/routes/futuresTickData.js
+  + backend/src/routes/settings.js
+  + backend/src/routes/strategy.js
+  + backend/src/routes/trade.js
+  + backend/src/services/klineDataService.js
+  + backend/src/services/strategyEngine.js
+  + backend/src/services/systemSettingService.js
+  + docker-compose.yml
+  + frontend/src/components/EnhancedTradingPanel.vue
+  + frontend/src/components/IntelligentStrategySelector.vue
+  + frontend/src/components/ModernTradingPanel.vue
+  + frontend/src/components/ProfessionalTradingChart.vue
+  + frontend/src/components/SimpleTradingInterface.vue
+  + frontend/src/components/TradingAgentsBotSimple.vue
+  + frontend/src/views/About.vue
+  + frontend/src/views/BacktestDetail.vue
+  + frontend/src/views/Dashboard.vue
+  + frontend/src/views/DataReplay.vue
+  + frontend/src/views/Profile.vue
+  + frontend/src/views/Strategies.vue
+  + frontend/src/views/Trading.vue
+  + frontend/src/views/admin/Dashboard.vue
+  - backend/scripts/akshare-deep-fix.py
+  - backend/scripts/akshare-final-fix.py
+  - backend/scripts/akshare-ssl-workaround.py
+  - backend/scripts/akshare-usage-example.py
+  - backend/scripts/check-cache-data.js
+  - backend/scripts/check-db-connection.js
+  - backend/scripts/check-hs300.js
+  - backend/scripts/check-instruments.js
+  - backend/scripts/clear-kline-cache.js
+  - backend/scripts/debug-akshare-data.js
+  - backend/scripts/debug-full-request.js
+  - backend/scripts/debug-kline-date-filter.js
+  - backend/scripts/debug-positions.js
+  - backend/scripts/diagnose-cache-issue.js
+  - backend/scripts/diagnose-cache-read.js
+  - backend/scripts/fix-proxy-issue.py
+  - backend/scripts/hs300_constituents.csv
+  - backend/scripts/optimize-akshare-performance.py
+  - backend/scripts/quick-test-cache.js
+  - backend/scripts/run-kline-cache-migration.js
+  - backend/scripts/run-migration.js
+  - backend/scripts/schedule-data-update.py
+  - backend/scripts/sh000001_history.csv
+  - backend/scripts/test-500-error.js
+  - backend/scripts/test-ai-chat-real-data.js
+  - backend/scripts/test-ai-chat-with-data.js
+  - backend/scripts/test-ai-chat.js
+  - backend/scripts/test-akshare-api-direct.js
+  - backend/scripts/test-akshare-direct.py
+  - backend/scripts/test-akshare-fix.js
+  - backend/scripts/test-akshare-index.py
+  - backend/scripts/test-akshare-kline-fix.py
+  - backend/scripts/test-akshare-kline.bat
+  - backend/scripts/test-akshare-service.py
+  - backend/scripts/test-akshare-ssl-fix.py
+  - backend/scripts/test-akshare-timeout.py
+  - backend/scripts/test-akshare-v2.js
+  - backend/scripts/test-akshare.py
+  - backend/scripts/test-api-response.js
+  - backend/scripts/test-api.js
+  - backend/scripts/test-comprehensive-service-direct.js
+  - backend/scripts/test-datasource-api.js
+  - backend/scripts/test-datasource-test-api.js
+  - backend/scripts/test-date-issue.js
+  - backend/scripts/test-detailed-analysis.js
+  - backend/scripts/test-detailed-report-fix.js
+  - backend/scripts/test-failed-sources.js
+  - backend/scripts/test-fixed-akshare.py
+  - backend/scripts/test-frontend-api.js
+  - backend/scripts/test-full-history-akshare.js
+  - backend/scripts/test-full-history-cache.js
+  - backend/scripts/test-full-history-kline.js
+  - backend/scripts/test-index-direct.py
+  - backend/scripts/test-khyshare-direct.js
+  - backend/scripts/test-kline-api.js
+  - backend/scripts/test-kline-date-range.js
+  - backend/scripts/test-kline-with-startdate.js
+  - backend/scripts/test-ml-models.js
+  - backend/scripts/test-mock-direct.js
+  - backend/scripts/test-network-connection.py
+  - backend/scripts/test-positions-api.js
+  - backend/scripts/test-python-direct.js
+  - backend/scripts/test-python-full-history.js
+  - backend/scripts/test-route.js
+  - backend/scripts/test-script-path.js
+  - backend/scripts/test-smart-cache.js
+  - backend/scripts/test-stock-data.py
+  - backend/scripts/test-stock-name.py
+  - backend/scripts/test-trading-kline.js
+  - backend/scripts/update-data-from-akshare.js
+  - backend/scripts/update-data-from-akshare.py
+  - backend/src/controllers/authController.js
+  - frontend/src/views/AgentArchitecture.vue
+[2026-05-01 21:03:38] Restored 26 files, deleted 0 files
+  + _cleanup_orphans.ps1
+  + backend/scripts/seed.js
+  + backend/src/models/Strategy.js
+  + backend/src/routes/admin.js
+  + backend/src/routes/futuresTickData.js
+  + backend/src/routes/settings.js
+  + backend/src/routes/strategy.js
+  + backend/src/routes/trade.js
+  + backend/src/services/klineDataService.js
+  + backend/src/services/strategyEngine.js
+  + backend/src/services/systemSettingService.js
+  + docker-compose.yml
+  + frontend/src/components/EnhancedTradingPanel.vue
+  + frontend/src/components/IntelligentStrategySelector.vue
+  + frontend/src/components/ModernTradingPanel.vue
+  + frontend/src/components/ProfessionalTradingChart.vue
+  + frontend/src/components/SimpleTradingInterface.vue
+  + frontend/src/components/TradingAgentsBotSimple.vue
+  + frontend/src/views/About.vue
+  + frontend/src/views/BacktestDetail.vue
+  + frontend/src/views/Dashboard.vue
+  + frontend/src/views/DataReplay.vue
+  + frontend/src/views/Profile.vue
+  + frontend/src/views/Strategies.vue
+  + frontend/src/views/Trading.vue
+  + frontend/src/views/admin/Dashboard.vue
+  - backend/scripts/akshare-deep-fix.py
+  - backend/scripts/akshare-final-fix.py
+  - backend/scripts/akshare-ssl-workaround.py
+  - backend/scripts/akshare-usage-example.py
+  - backend/scripts/check-cache-data.js
+  - backend/scripts/check-db-connection.js
+  - backend/scripts/check-hs300.js
+  - backend/scripts/check-instruments.js
+  - backend/scripts/clear-kline-cache.js
+  - backend/scripts/debug-akshare-data.js
+  - backend/scripts/debug-full-request.js
+  - backend/scripts/debug-kline-date-filter.js
+  - backend/scripts/debug-positions.js
+  - backend/scripts/diagnose-cache-issue.js
+  - backend/scripts/diagnose-cache-read.js
+  - backend/scripts/fix-proxy-issue.py
+  - backend/scripts/hs300_constituents.csv
+  - backend/scripts/optimize-akshare-performance.py
+  - backend/scripts/quick-test-cache.js
+  - backend/scripts/run-kline-cache-migration.js
+  - backend/scripts/run-migration.js
+  - backend/scripts/schedule-data-update.py
+  - backend/scripts/sh000001_history.csv
+  - backend/scripts/test-500-error.js
+  - backend/scripts/test-ai-chat-real-data.js
+  - backend/scripts/test-ai-chat-with-data.js
+  - backend/scripts/test-ai-chat.js
+  - backend/scripts/test-akshare-api-direct.js
+  - backend/scripts/test-akshare-direct.py
+  - backend/scripts/test-akshare-fix.js
+  - backend/scripts/test-akshare-index.py
+  - backend/scripts/test-akshare-kline-fix.py
+  - backend/scripts/test-akshare-kline.bat
+  - backend/scripts/test-akshare-service.py
+  - backend/scripts/test-akshare-ssl-fix.py
+  - backend/scripts/test-akshare-timeout.py
+  - backend/scripts/test-akshare-v2.js
+  - backend/scripts/test-akshare.py
+  - backend/scripts/test-api-response.js
+  - backend/scripts/test-api.js
+  - backend/scripts/test-comprehensive-service-direct.js
+  - backend/scripts/test-datasource-api.js
+  - backend/scripts/test-datasource-test-api.js
+  - backend/scripts/test-date-issue.js
+  - backend/scripts/test-detailed-analysis.js
+  - backend/scripts/test-detailed-report-fix.js
+  - backend/scripts/test-failed-sources.js
+  - backend/scripts/test-fixed-akshare.py
+  - backend/scripts/test-frontend-api.js
+  - backend/scripts/test-full-history-akshare.js
+  - backend/scripts/test-full-history-cache.js
+  - backend/scripts/test-full-history-kline.js
+  - backend/scripts/test-index-direct.py
+  - backend/scripts/test-khyshare-direct.js
+  - backend/scripts/test-kline-api.js
+  - backend/scripts/test-kline-date-range.js
+  - backend/scripts/test-kline-with-startdate.js
+  - backend/scripts/test-ml-models.js
+  - backend/scripts/test-mock-direct.js
+  - backend/scripts/test-network-connection.py
+  - backend/scripts/test-positions-api.js
+  - backend/scripts/test-python-direct.js
+  - backend/scripts/test-python-full-history.js
+  - backend/scripts/test-route.js
+  - backend/scripts/test-script-path.js
+  - backend/scripts/test-smart-cache.js
+  - backend/scripts/test-stock-data.py
+  - backend/scripts/test-stock-name.py
+  - backend/scripts/test-trading-kline.js
+  - backend/scripts/update-data-from-akshare.js
+  - backend/scripts/update-data-from-akshare.py
+  - backend/src/controllers/authController.js
+  - frontend/src/views/AgentArchitecture.vue
+[2026-05-01 21:03:45] Cleanup: deleted 0/73 orphan files
+  - backend/scripts/akshare-deep-fix.py
+  - backend/scripts/akshare-final-fix.py
+  - backend/scripts/akshare-ssl-workaround.py
+  - backend/scripts/akshare-usage-example.py
+  - backend/scripts/check-cache-data.js
+  - backend/scripts/check-db-connection.js
+  - backend/scripts/check-hs300.js
+  - backend/scripts/check-instruments.js
+  - backend/scripts/clear-kline-cache.js
+  - backend/scripts/debug-akshare-data.js
+  - backend/scripts/debug-full-request.js
+  - backend/scripts/debug-kline-date-filter.js
+  - backend/scripts/debug-positions.js
+  - backend/scripts/diagnose-cache-issue.js
+  - backend/scripts/diagnose-cache-read.js
+  - backend/scripts/fix-proxy-issue.py
+  - backend/scripts/hs300_constituents.csv
+  - backend/scripts/optimize-akshare-performance.py
+  - backend/scripts/quick-test-cache.js
+  - backend/scripts/run-kline-cache-migration.js
+  - backend/scripts/run-migration.js
+  - backend/scripts/schedule-data-update.py
+  - backend/scripts/sh000001_history.csv
+  - backend/scripts/test-500-error.js
+  - backend/scripts/test-ai-chat-real-data.js
+  - backend/scripts/test-ai-chat-with-data.js
+  - backend/scripts/test-ai-chat.js
+  - backend/scripts/test-akshare-api-direct.js
+  - backend/scripts/test-akshare-direct.py
+  - backend/scripts/test-akshare-fix.js
+  - backend/scripts/test-akshare-index.py
+  - backend/scripts/test-akshare-kline-fix.py
+  - backend/scripts/test-akshare-kline.bat
+  - backend/scripts/test-akshare-service.py
+  - backend/scripts/test-akshare-ssl-fix.py
+  - backend/scripts/test-akshare-timeout.py
+  - backend/scripts/test-akshare-v2.js
+  - backend/scripts/test-akshare.py
+  - backend/scripts/test-api-response.js
+  - backend/scripts/test-api.js
+  - backend/scripts/test-comprehensive-service-direct.js
+  - backend/scripts/test-datasource-api.js
+  - backend/scripts/test-datasource-test-api.js
+  - backend/scripts/test-date-issue.js
+  - backend/scripts/test-detailed-analysis.js
+  - backend/scripts/test-detailed-report-fix.js
+  - backend/scripts/test-failed-sources.js
+  - backend/scripts/test-fixed-akshare.py
+  - backend/scripts/test-frontend-api.js
+  - backend/scripts/test-full-history-akshare.js
+  - backend/scripts/test-full-history-cache.js
+  - backend/scripts/test-full-history-kline.js
+  - backend/scripts/test-index-direct.py
+  - backend/scripts/test-khyshare-direct.js
+  - backend/scripts/test-kline-api.js
+  - backend/scripts/test-kline-date-range.js
+  - backend/scripts/test-kline-with-startdate.js
+  - backend/scripts/test-ml-models.js
+  - backend/scripts/test-mock-direct.js
+  - backend/scripts/test-network-connection.py
+  - backend/scripts/test-positions-api.js
+  - backend/scripts/test-python-direct.js
+  - backend/scripts/test-python-full-history.js
+  - backend/scripts/test-route.js
+  - backend/scripts/test-script-path.js
+  - backend/scripts/test-smart-cache.js
+  - backend/scripts/test-stock-data.py
+  - backend/scripts/test-stock-name.py
+  - backend/scripts/test-trading-kline.js
+  - backend/scripts/update-data-from-akshare.js
+  - backend/scripts/update-data-from-akshare.py
+  - backend/src/controllers/authController.js
+  - frontend/src/views/AgentArchitecture.vue
+[2026-05-01 21:06:25] Cleanup: deleted 0/73 orphan files
+  - backend/scripts/akshare-deep-fix.py
+  - backend/scripts/akshare-final-fix.py
+  - backend/scripts/akshare-ssl-workaround.py
+  - backend/scripts/akshare-usage-example.py
+  - backend/scripts/check-cache-data.js
+  - backend/scripts/check-db-connection.js
+  - backend/scripts/check-hs300.js
+  - backend/scripts/check-instruments.js
+  - backend/scripts/clear-kline-cache.js
+  - backend/scripts/debug-akshare-data.js
+  - backend/scripts/debug-full-request.js
+  - backend/scripts/debug-kline-date-filter.js
+  - backend/scripts/debug-positions.js
+  - backend/scripts/diagnose-cache-issue.js
+  - backend/scripts/diagnose-cache-read.js
+  - backend/scripts/fix-proxy-issue.py
+  - backend/scripts/hs300_constituents.csv
+  - backend/scripts/optimize-akshare-performance.py
+  - backend/scripts/quick-test-cache.js
+  - backend/scripts/run-kline-cache-migration.js
+  - backend/scripts/run-migration.js
+  - backend/scripts/schedule-data-update.py
+  - backend/scripts/sh000001_history.csv
+  - backend/scripts/test-500-error.js
+  - backend/scripts/test-ai-chat-real-data.js
+  - backend/scripts/test-ai-chat-with-data.js
+  - backend/scripts/test-ai-chat.js
+  - backend/scripts/test-akshare-api-direct.js
+  - backend/scripts/test-akshare-direct.py
+  - backend/scripts/test-akshare-fix.js
+  - backend/scripts/test-akshare-index.py
+  - backend/scripts/test-akshare-kline-fix.py
+  - backend/scripts/test-akshare-kline.bat
+  - backend/scripts/test-akshare-service.py
+  - backend/scripts/test-akshare-ssl-fix.py
+  - backend/scripts/test-akshare-timeout.py
+  - backend/scripts/test-akshare-v2.js
+  - backend/scripts/test-akshare.py
+  - backend/scripts/test-api-response.js
+  - backend/scripts/test-api.js
+  - backend/scripts/test-comprehensive-service-direct.js
+  - backend/scripts/test-datasource-api.js
+  - backend/scripts/test-datasource-test-api.js
+  - backend/scripts/test-date-issue.js
+  - backend/scripts/test-detailed-analysis.js
+  - backend/scripts/test-detailed-report-fix.js
+  - backend/scripts/test-failed-sources.js
+  - backend/scripts/test-fixed-akshare.py
+  - backend/scripts/test-frontend-api.js
+  - backend/scripts/test-full-history-akshare.js
+  - backend/scripts/test-full-history-cache.js
+  - backend/scripts/test-full-history-kline.js
+  - backend/scripts/test-index-direct.py
+  - backend/scripts/test-khyshare-direct.js
+  - backend/scripts/test-kline-api.js
+  - backend/scripts/test-kline-date-range.js
+  - backend/scripts/test-kline-with-startdate.js
+  - backend/scripts/test-ml-models.js
+  - backend/scripts/test-mock-direct.js
+  - backend/scripts/test-network-connection.py
+  - backend/scripts/test-positions-api.js
+  - backend/scripts/test-python-direct.js
+  - backend/scripts/test-python-full-history.js
+  - backend/scripts/test-route.js
+  - backend/scripts/test-script-path.js
+  - backend/scripts/test-smart-cache.js
+  - backend/scripts/test-stock-data.py
+  - backend/scripts/test-stock-name.py
+  - backend/scripts/test-trading-kline.js
+  - backend/scripts/update-data-from-akshare.js
+  - backend/scripts/update-data-from-akshare.py
+  - backend/src/controllers/authController.js
+  - frontend/src/views/AgentArchitecture.vue

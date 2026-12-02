@@ -68,6 +68,12 @@ const User = sequelize.define('User', {
     defaultValue: 0,
     field: 'webauthn_counter',
     comment: 'WebAuthn 防重放计数器'
+  },
+  sendKey: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'send_key',
+    comment: 'ServerChan SendKey for WeChat push notifications'
   }
 }, {
   tableName: 'users',
@@ -108,6 +114,7 @@ User.prototype.toJSON = function() {
   const values = { ...this.get() };
   delete values.password;
   delete values.securityAnswer;
+  delete values.sendKey;
   return values;
 };
 

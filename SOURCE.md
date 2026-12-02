@@ -1,7 +1,7 @@
 # Source provenance
 
-- Local source: `F:\Portable\1-code\manfu-khy-quant\曼孚科技项目\KHY-Quant-纯净版v2`
-- Upstream: https://github.com/Program-master-leader/KHY
+- Local source: `F:\Portable\Projects\Academic\纸质版材料-（软件工程学院）2026毕业论文模板及时间安排2\khy-quant-main`
+- Upstream: https://gitee.com/procedure-haoyuan/khy-quant
 - Snapshot date: 2026-12-02
 - Uploaded by: luckykhy
 

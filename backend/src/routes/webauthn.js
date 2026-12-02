@@ -1,243 +1,324 @@
-/**
- * WebAuthn 路由 - 支持浏览器原生生物识别（Windows Hello 人脸/指纹、Touch ID）
- *
- * 流程：
- *   注册：/register-options → 前端调用 navigator.credentials.create() → /register-verify
- *   登录：/login-options    → 前端调用 navigator.credentials.get()    → /login-verify
- *
- * 注意：WebAuthn 要求 HTTPS 或 localhost，开发环境 localhost 可直接使用。
- */
 const express = require('express');
-const router = express.Router();
 const jwt = require('jsonwebtoken');
+const { Op } = require('sequelize');
+const {
+  generateRegistrationOptions,
+  verifyRegistrationResponse,
+  generateAuthenticationOptions,
+  verifyAuthenticationResponse
+} = require('@simplewebauthn/server');
+const { isoBase64URL } = require('@simplewebauthn/server/helpers');
+
 const { User } = require('../models');
 const { authMiddleware } = require('../middleware/auth');
 
-const RP_ID   = 'localhost';          // 生产环境改为实际域名
-const RP_NAME = 'KHY-Quant 量化交易系统';
-const ORIGIN  = 'http://localhost:8080';
+const router = express.Router();
 
-// 内存存储 challenge（生产环境应用 Redis/Session）
+const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 const challengeStore = new Map();
 
 // ── 工具函数 ──────────────────────────────────────────────────────────────────
 
-function bufToB64(buf) {
-  return Buffer.from(buf).toString('base64url');
+/**
+ * 将任意格式转为 base64url 字符串存入数据库
+ */
+function toBase64Url(input) {
+  if (!input) return '';
+  if (typeof input === 'string') return input;
+  // Uint8Array / Buffer
+  return isoBase64URL.fromBuffer(input);
 }
 
-function b64ToBuf(str) {
-  return Buffer.from(str, 'base64url');
-}
-
-function randomChallenge() {
-  const buf = Buffer.alloc(32);
-  for (let i = 0; i < 32; i++) buf[i] = Math.floor(Math.random() * 256);
+/**
+ * 将用户ID编码为 Uint8Array（v13 要求）
+ */
+function userIdToBuffer(id) {
+  const str = String(id);
+  const buf = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    buf[i] = str.charCodeAt(i);
+  }
   return buf;
 }
 
-// 解析 CBOR 编码的 authenticatorData（简化版，只取 counter 和 credentialId）
-function parseAuthData(authDataBuf) {
-  let offset = 0;
-  const rpIdHash  = authDataBuf.slice(offset, offset + 32); offset += 32;
-  const flags     = authDataBuf[offset]; offset += 1;
-  const counter   = authDataBuf.readUInt32BE(offset); offset += 4;
-
-  const AT_FLAG = 0x40; // attestedCredentialData present
-  let credentialId = null;
-  let publicKeyBytes = null;
-
-  if (flags & AT_FLAG) {
-    offset += 16; // aaguid
-    const credIdLen = authDataBuf.readUInt16BE(offset); offset += 2;
-    credentialId = authDataBuf.slice(offset, offset + credIdLen); offset += credIdLen;
-    publicKeyBytes = authDataBuf.slice(offset); // COSE key（存原始 bytes）
-  }
-
-  return { rpIdHash, flags, counter, credentialId, publicKeyBytes };
+function getRequestHost(req) {
+  const rawHost = (req.headers['x-forwarded-host'] || req.get('host') || 'localhost:8080')
+    .split(',')[0]
+    .trim();
+  return rawHost || 'localhost:8080';
 }
 
-// ── 注册：获取 options（需要已登录） ─────────────────────────────────────────
+function getRequestProtocol(req) {
+  const rawProto = (req.headers['x-forwarded-proto'] || req.protocol || 'http')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return rawProto === 'https' ? 'https' : 'http';
+}
 
+function getRpContext(req) {
+  const host = getRequestHost(req);
+  const protocol = getRequestProtocol(req);
+  const rpIdCandidate = host.split(':')[0];
+  const rpID = rpIdCandidate === '127.0.0.1' ? 'localhost' : rpIdCandidate;
+  const rpName = process.env.WEBAUTHN_RP_NAME || 'KHY-Quant Trading System';
+  const origin = `${protocol}://${host}`;
+
+  const configuredOrigins = (process.env.WEBAUTHN_ORIGIN || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const expectedOrigins = Array.from(new Set([
+    origin,
+    'http://localhost:8080',
+    'http://localhost:18080',
+    'http://127.0.0.1:8080',
+    'http://127.0.0.1:18080',
+    ...configuredOrigins
+  ]));
+
+  return { rpID, rpName, expectedOrigins };
+}
+
+function putChallenge(key, payload) {
+  challengeStore.set(key, { ...payload, createdAt: Date.now() });
+}
+
+function takeChallenge(key) {
+  const value = challengeStore.get(key);
+  challengeStore.delete(key);
+  if (!value) return null;
+  if (Date.now() - value.createdAt > CHALLENGE_TTL_MS) return null;
+  return value;
+}
+
+function sweepExpiredChallenges() {
+  const now = Date.now();
+  for (const [key, value] of challengeStore.entries()) {
+    if (now - value.createdAt > CHALLENGE_TTL_MS) challengeStore.delete(key);
+  }
+}
+
+function normalizeCredentialPayload(payload) {
+  if (payload && payload.credential) return payload.credential;
+  if (payload && payload.response) return payload;
+  return null;
+}
+
+async function findUserByIdentifier(identifier) {
+  return User.findOne({
+    where: { [Op.or]: [{ username: identifier }, { email: identifier }] }
+  });
+}
+
+// ── 注册：生成 options ────────────────────────────────────────────────────────
 router.post('/register-options', authMiddleware, async (req, res) => {
   try {
+    sweepExpiredChallenges();
     const user = req.user;
-    const challenge = randomChallenge();
-    challengeStore.set(`reg_${user.id}`, { challenge, ts: Date.now() });
+    const { rpID, rpName, expectedOrigins } = getRpContext(req);
 
-    res.json({
-      success: true,
-      options: {
-        challenge: bufToB64(challenge),
-        rp: { id: RP_ID, name: RP_NAME },
-        user: {
-          id: bufToB64(Buffer.from(String(user.id))),
-          name: user.email,
-          displayName: user.username
-        },
-        pubKeyCredParams: [
-          { type: 'public-key', alg: -7  },  // ES256
-          { type: 'public-key', alg: -257 }  // RS256
-        ],
-        authenticatorSelection: {
-          authenticatorAttachment: 'platform',   // 只用设备内置（Windows Hello / Touch ID）
-          userVerification: 'required',
-          residentKey: 'preferred'
-        },
-        timeout: 60000,
-        attestation: 'none'
-      }
+    const excludeCredentials = [];
+    if (user.webauthnCredentialId) {
+      excludeCredentials.push({
+        id: user.webauthnCredentialId,
+        type: 'public-key',
+        transports: ['internal']
+      });
+    }
+
+    const options = await generateRegistrationOptions({
+      rpID,
+      rpName,
+      // v13 要求 userID 为 Uint8Array，不再接受字符串
+      userID: userIdToBuffer(user.id),
+      userName: user.email || user.username,
+      userDisplayName: user.username || user.email || `user-${user.id}`,
+      timeout: 120000,
+      attestationType: 'none',
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        residentKey: 'preferred',
+        userVerification: 'required'
+      },
+      supportedAlgorithmIDs: [-7, -257],
+      excludeCredentials
     });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+
+    putChallenge(`reg:${user.id}`, {
+      challenge: options.challenge,
+      rpID,
+      expectedOrigins
+    });
+
+    res.json({ success: true, options });
+  } catch (error) {
+    console.error('WebAuthn register-options error:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to generate registration options' });
   }
 });
 
-// ── 注册：验证并保存 credential ───────────────────────────────────────────────
-
+// ── 注册：验证响应 ────────────────────────────────────────────────────────────
 router.post('/register-verify', authMiddleware, async (req, res) => {
   try {
+    sweepExpiredChallenges();
     const user = req.user;
-    const { id, rawId, response: credResponse } = req.body;
+    const credential = normalizeCredentialPayload(req.body);
 
-    const stored = challengeStore.get(`reg_${user.id}`);
-    if (!stored || Date.now() - stored.ts > 120000) {
-      return res.status(400).json({ success: false, message: 'challenge 已过期，请重试' });
-    }
-    challengeStore.delete(`reg_${user.id}`);
-
-    // 解析 clientDataJSON
-    const clientData = JSON.parse(Buffer.from(credResponse.clientDataJSON, 'base64url').toString());
-    if (clientData.type !== 'webauthn.create') {
-      return res.status(400).json({ success: false, message: 'clientData type 错误' });
-    }
-    if (clientData.challenge !== bufToB64(stored.challenge)) {
-      return res.status(400).json({ success: false, message: 'challenge 不匹配' });
-    }
-    if (!clientData.origin.startsWith('http://localhost') && clientData.origin !== ORIGIN) {
-      return res.status(400).json({ success: false, message: 'origin 不匹配' });
+    if (!credential) {
+      return res.status(400).json({ success: false, message: 'Missing WebAuthn registration response payload' });
     }
 
-    // 解析 authenticatorData
-    const authDataBuf = Buffer.from(credResponse.authenticatorData, 'base64url');
-    const { counter, credentialId, publicKeyBytes } = parseAuthData(authDataBuf);
+    // 确保 type 字段存在（前端有时会漏传）
+    if (!credential.type) credential.type = 'public-key';
 
-    if (!credentialId) {
-      return res.status(400).json({ success: false, message: '未获取到 credentialId' });
+    const saved = takeChallenge(`reg:${user.id}`);
+    if (!saved) {
+      return res.status(400).json({ success: false, message: 'Registration challenge expired, please retry' });
     }
 
-    // 保存到数据库
-    await user.update({
-      webauthnCredentialId: bufToB64(credentialId),
-      webauthnPublicKey:    publicKeyBytes ? publicKeyBytes.toString('base64') : '',
-      webauthnCounter:      counter
+    const verification = await verifyRegistrationResponse({
+      response: credential,
+      expectedChallenge: saved.challenge,
+      expectedOrigin: saved.expectedOrigins,
+      expectedRPID: saved.rpID,
+      requireUserVerification: true
     });
 
-    res.json({ success: true, message: '生物识别绑定成功' });
-  } catch (e) {
-    console.error('WebAuthn register-verify error:', e);
-    res.status(500).json({ success: false, message: e.message });
+    if (!verification.verified || !verification.registrationInfo) {
+      return res.status(400).json({ success: false, message: 'WebAuthn registration verification failed' });
+    }
+
+    // v13: registrationInfo.credential 包含 { id, publicKey, counter, ... }
+    // publicKey 是 Uint8Array，需要转为 base64url 存储
+    const { credential: credInfo } = verification.registrationInfo;
+
+    await user.update({
+      webauthnCredentialId: toBase64Url(credInfo.id),
+      webauthnPublicKey: toBase64Url(credInfo.publicKey),
+      webauthnCounter: credInfo.counter || 0
+    });
+
+    res.json({ success: true, message: 'Biometric credential registered successfully' });
+  } catch (error) {
+    console.error('WebAuthn register-verify error:', error);
+    res.status(400).json({
+      success: false,
+      message: error.message || 'Failed to verify registration response'
+    });
   }
 });
 
-// ── 登录：获取 options ────────────────────────────────────────────────────────
-
+// ── 登录：生成 options ────────────────────────────────────────────────────────
 router.post('/login-options', async (req, res) => {
   try {
-    const { username } = req.body;
-
-    // 查找用户
-    const { Op } = require('sequelize');
-    const user = await User.findOne({
-      where: { [Op.or]: [{ username }, { email: username }] }
-    });
-
-    if (!user || !user.webauthnCredentialId) {
-      return res.status(400).json({ success: false, message: '该账号未绑定生物识别，请先用密码登录后绑定' });
+    sweepExpiredChallenges();
+    const username = String(req.body?.username || '').trim();
+    if (!username) {
+      return res.status(400).json({ success: false, message: 'Username or email is required' });
     }
 
-    const challenge = randomChallenge();
-    challengeStore.set(`auth_${user.id}`, { challenge, ts: Date.now() });
+    const user = await findUserByIdentifier(username);
+    if (!user || !user.webauthnCredentialId || !user.webauthnPublicKey) {
+      return res.status(400).json({
+        success: false,
+        message: '该账号尚未绑定生物识别，请先用密码登录，再前往「个人中心 → 安全设置」完成绑定'
+      });
+    }
 
-    res.json({
-      success: true,
-      userId: user.id,
-      options: {
-        challenge: bufToB64(challenge),
-        rpId: RP_ID,
-        allowCredentials: [{
-          type: 'public-key',
-          id: user.webauthnCredentialId,
-          transports: ['internal']
-        }],
-        userVerification: 'required',
-        timeout: 60000
-      }
+    const { rpID, expectedOrigins } = getRpContext(req);
+
+    const options = await generateAuthenticationOptions({
+      rpID,
+      timeout: 120000,
+      userVerification: 'required',
+      allowCredentials: [{
+        id: user.webauthnCredentialId,
+        type: 'public-key',
+        transports: ['internal']
+      }]
     });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+
+    putChallenge(`auth:${user.id}`, {
+      challenge: options.challenge,
+      rpID,
+      expectedOrigins
+    });
+
+    res.json({ success: true, userId: user.id, options });
+  } catch (error) {
+    console.error('WebAuthn login-options error:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to generate authentication options' });
   }
 });
 
-// ── 登录：验证 assertion ──────────────────────────────────────────────────────
-
+// ── 登录：验证响应 ────────────────────────────────────────────────────────────
 router.post('/login-verify', async (req, res) => {
   try {
-    const { userId, response: credResponse } = req.body;
+    sweepExpiredChallenges();
+    const userId = Number.parseInt(String(req.body?.userId || ''), 10);
+    const credential = normalizeCredentialPayload(req.body);
+
+    if (!Number.isFinite(userId) || !credential) {
+      return res.status(400).json({ success: false, message: 'Invalid WebAuthn authentication payload' });
+    }
 
     const user = await User.findByPk(userId);
-    if (!user || !user.webauthnCredentialId) {
-      return res.status(400).json({ success: false, message: '用户不存在或未绑定生物识别' });
+    if (!user || !user.webauthnCredentialId || !user.webauthnPublicKey) {
+      return res.status(400).json({ success: false, message: 'User has no biometric credential' });
     }
 
-    const stored = challengeStore.get(`auth_${userId}`);
-    if (!stored || Date.now() - stored.ts > 120000) {
-      return res.status(400).json({ success: false, message: 'challenge 已过期，请重试' });
-    }
-    challengeStore.delete(`auth_${userId}`);
-
-    // 验证 clientDataJSON
-    const clientData = JSON.parse(Buffer.from(credResponse.clientDataJSON, 'base64url').toString());
-    if (clientData.type !== 'webauthn.get') {
-      return res.status(400).json({ success: false, message: 'clientData type 错误' });
-    }
-    if (clientData.challenge !== bufToB64(stored.challenge)) {
-      return res.status(400).json({ success: false, message: 'challenge 不匹配' });
-    }
-    if (!clientData.origin.startsWith('http://localhost') && clientData.origin !== ORIGIN) {
-      return res.status(400).json({ success: false, message: 'origin 不匹配' });
+    const saved = takeChallenge(`auth:${userId}`);
+    if (!saved) {
+      return res.status(400).json({ success: false, message: 'Authentication challenge expired, please retry' });
     }
 
-    // 验证 authenticatorData counter（防重放）
-    const authDataBuf = Buffer.from(credResponse.authenticatorData, 'base64url');
-    const { counter } = parseAuthData(authDataBuf);
-    const storedCounter = parseInt(user.webauthnCounter) || 0;
-
-    if (counter <= storedCounter && storedCounter !== 0) {
-      return res.status(400).json({ success: false, message: '认证计数器异常，可能存在重放攻击' });
-    }
-
-    // 更新 counter 和登录时间
-    await user.update({ webauthnCounter: counter, lastLoginAt: new Date() });
-
-    // 签发 JWT
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+    // v13: credential.publicKey 必须是 Uint8Array
+    const verification = await verifyAuthenticationResponse({
+      response: credential,
+      expectedChallenge: saved.challenge,
+      expectedOrigin: saved.expectedOrigins,
+      expectedRPID: saved.rpID,
+      credential: {
+        id: user.webauthnCredentialId,
+        publicKey: isoBase64URL.toBuffer(user.webauthnPublicKey),
+        counter: Number(user.webauthnCounter || 0),
+        transports: ['internal']
+      },
+      requireUserVerification: true
     });
+
+    if (!verification.verified) {
+      return res.status(400).json({ success: false, message: 'Biometric authentication failed' });
+    }
+
+    await user.update({
+      webauthnCounter: verification.authenticationInfo.newCounter,
+      lastLoginAt: new Date()
+    });
+
+    const token = jwt.sign(
+      { userId: user.id },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    );
 
     res.json({
       success: true,
-      message: '生物识别登录成功',
+      message: 'Biometric login succeeded',
       data: { user: user.toJSON(), token }
     });
-  } catch (e) {
-    console.error('WebAuthn login-verify error:', e);
-    res.status(500).json({ success: false, message: e.message });
+  } catch (error) {
+    console.error('WebAuthn login-verify error:', error);
+    res.status(400).json({
+      success: false,
+      message: error.message || 'Failed to verify authentication response'
+    });
   }
 });
 
 // ── 解绑 ──────────────────────────────────────────────────────────────────────
-
 router.post('/unbind', authMiddleware, async (req, res) => {
   try {
     await req.user.update({
@@ -245,18 +326,18 @@ router.post('/unbind', authMiddleware, async (req, res) => {
       webauthnPublicKey: null,
       webauthnCounter: 0
     });
-    res.json({ success: true, message: '生物识别已解绑' });
-  } catch (e) {
-    res.status(500).json({ success: false, message: e.message });
+    res.json({ success: true, message: 'Biometric credential removed' });
+  } catch (error) {
+    console.error('WebAuthn unbind error:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to unbind biometric credential' });
   }
 });
 
-// ── 查询绑定状态 ──────────────────────────────────────────────────────────────
-
+// ── 状态查询 ──────────────────────────────────────────────────────────────────
 router.get('/status', authMiddleware, async (req, res) => {
   res.json({
     success: true,
-    bound: !!req.user.webauthnCredentialId
+    bound: Boolean(req.user.webauthnCredentialId && req.user.webauthnPublicKey)
   });
 });
 

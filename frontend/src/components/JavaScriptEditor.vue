@@ -24,21 +24,41 @@
     </div>
 
     <!-- 语法错误提示 -->
-    <el-alert 
-      v-if="syntaxErrors.length > 0" 
-      type="error" 
+    <el-alert
+      v-if="syntaxErrors.filter(e => e.type === 'error').length > 0"
+      type="error"
       :closable="false"
       style="margin-bottom: 10px;"
     >
       <template #title>
         <div style="font-size: 12px;">
-          <strong>语法错误 ({{ syntaxErrors.length }}个)：</strong>
+          <strong>Syntax errors ({{ syntaxErrors.filter(e => e.type === 'error').length }}):</strong>
         </div>
       </template>
       <div style="font-size: 12px; margin-top: 8px;">
-        <div v-for="(error, index) in syntaxErrors" :key="index" style="margin: 4px 0;">
+        <div v-for="(error, index) in syntaxErrors.filter(e => e.type === 'error')" :key="'err-'+index" style="margin: 4px 0;">
           <el-icon><WarningFilled /></el-icon>
-          第{{ error.line }}行: {{ error.message }}
+          <span v-if="error.line > 0">Line {{ error.line }}: </span>
+          <strong>{{ error.message }}</strong>
+          <pre v-if="error.code && error.code !== 'global'" style="background: rgba(255,255,255,0.15); padding: 4px 8px; border-radius: 3px; margin: 4px 0 0 20px; font-size: 11px; white-space: pre-wrap; overflow-x: auto;">{{ error.code }}</pre>
+        </div>
+      </div>
+    </el-alert>
+
+    <el-alert
+      v-if="syntaxErrors.filter(e => e.type === 'warning').length > 0"
+      type="warning"
+      :closable="true"
+      style="margin-bottom: 10px;"
+    >
+      <template #title>
+        <div style="font-size: 12px;">
+          <strong>Warnings ({{ syntaxErrors.filter(e => e.type === 'warning').length }}):</strong>
+        </div>
+      </template>
+      <div style="font-size: 12px; margin-top: 8px;">
+        <div v-for="(error, index) in syntaxErrors.filter(e => e.type === 'warning')" :key="'warn-'+index" style="margin: 4px 0;">
+          Line {{ error.line }}: {{ error.message }}
           <code style="background: rgba(255,255,255,0.2); padding: 2px 6px; border-radius: 3px; margin-left: 8px;">
             {{ error.code }}
           </code>
@@ -322,24 +342,59 @@ function validateCode() {
 
 function validateSyntax() {
   const errors = []
-  
+
   if (!localCode.value) {
     syntaxErrors.value = []
     emit('validate', { valid: true, errors: [] })
     return
   }
-  
+
   const code = localCode.value
   const lines = code.split('\n')
-  
+
+  // Real JavaScript syntax check via Function constructor
+  try {
+    new Function('data', 'params', code)
+  } catch (syntaxError) {
+    const msg = syntaxError.message || 'Unknown syntax error'
+    // Extract line number from error message (e.g., "Unexpected token (3:5)")
+    let errorLine = 0
+    let errorCol = 0
+    const lineMatch = msg.match(/\((\d+):(\d+)\)/)
+    if (lineMatch) {
+      errorLine = parseInt(lineMatch[1])
+      errorCol = parseInt(lineMatch[2])
+    }
+    // Some engines use different formats
+    const altMatch = msg.match(/line (\d+)/i)
+    if (!lineMatch && altMatch) {
+      errorLine = parseInt(altMatch[1])
+    }
+
+    const errorLineText = errorLine > 0 && errorLine <= lines.length
+      ? lines[errorLine - 1]
+      : ''
+    const caret = errorCol > 0 ? ' '.repeat(Math.max(0, errorCol - 1)) + '^' : ''
+
+    errors.push({
+      line: errorLine || 1,
+      message: msg.replace(/\(\d+:\d+\)/, '').trim(),
+      code: errorLineText
+        ? errorLineText.substring(0, 80) + (caret ? '\n' + caret : '')
+        : 'global',
+      type: 'error'
+    })
+  }
+
+  // Bracket matching check
   let braceCount = 0
   let parenCount = 0
   let bracketCount = 0
-  
+
   for (let i = 0; i < code.length; i++) {
     const char = code[i]
-    
-    // 跳过字符串
+
+    // Skip strings
     if (char === '"' || char === "'" || char === '`') {
       const quote = char
       i++
@@ -347,27 +402,24 @@ function validateSyntax() {
         if (code[i] === '\\' && i + 1 < code.length) i++
         i++
       }
-      // i现在指向结束引号，循环会自动i++
       continue
     }
-    
-    // 跳过单行注释
+
+    // Skip single-line comments
     if (char === '/' && i + 1 < code.length && code[i + 1] === '/') {
       while (i < code.length && code[i] !== '\n') i++
-      // i现在指向换行符，循环会自动i++
       continue
     }
-    
-    // 跳过多行注释
+
+    // Skip multi-line comments
     if (char === '/' && i + 1 < code.length && code[i + 1] === '*') {
       i += 2
       while (i < code.length - 1 && !(code[i] === '*' && code[i + 1] === '/')) i++
-      if (i < code.length - 1) i += 2 // 跳过 */
-      i-- // 因为循环会i++，所以这里减1
+      if (i < code.length - 1) i += 2
+      i--
       continue
     }
-    
-    // 计数括号
+
     if (char === '{') braceCount++
     if (char === '}') braceCount--
     if (char === '(') parenCount++
@@ -375,68 +427,58 @@ function validateSyntax() {
     if (char === '[') bracketCount++
     if (char === ']') bracketCount--
   }
-  
+
   if (braceCount !== 0) {
     errors.push({
       line: 0,
-      message: `花括号不匹配 (${braceCount > 0 ? '缺少' : '多余'} ${Math.abs(braceCount)} 个 })`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched braces (${braceCount > 0 ? 'missing' : 'extra'} ${Math.abs(braceCount)} })`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
   if (parenCount !== 0) {
     errors.push({
       line: 0,
-      message: `圆括号不匹配 (${parenCount > 0 ? '缺少' : '多余'} ${Math.abs(parenCount)} 个 ))`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched parentheses (${parenCount > 0 ? 'missing' : 'extra'} ${Math.abs(parenCount)} ))`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
   if (bracketCount !== 0) {
     errors.push({
       line: 0,
-      message: `方括号不匹配 (${bracketCount > 0 ? '缺少' : '多余'} ${Math.abs(bracketCount)} 个 ])`,
-      code: '全局检查',
-      type: 'syntax'
+      message: `Mismatched brackets (${bracketCount > 0 ? 'missing' : 'extra'} ${Math.abs(bracketCount)} ])`,
+      code: 'global',
+      type: 'error'
     })
   }
-  
+
+  // Style warnings (lower priority)
   lines.forEach((line, index) => {
     const trimmed = line.trim()
     const lineNum = index + 1
-    
+
     if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('/*')) return
-    
-    if (trimmed.match(/^\s*[a-zA-Z_$][a-zA-Z0-9_$]*\s*=/)) {
-      if (!trimmed.match(/^\s*(let|const|var)\s+/)) {
-        errors.push({
-          line: lineNum,
-          message: '建议使用 let/const/var 声明变量',
-          code: trimmed.substring(0, 50) + (trimmed.length > 50 ? '...' : ''),
-          type: 'warning'
-        })
-      }
-    }
-    
+
     if (trimmed.match(/[^=!<>]==(?!=)/)) {
       errors.push({
         line: lineNum,
-        message: '建议使用 === 而不是 ==',
+        message: 'Prefer === instead of ==',
         code: trimmed.substring(0, 50) + (trimmed.length > 50 ? '...' : ''),
         type: 'warning'
       })
     }
   })
-  
+
   syntaxErrors.value = errors
-  emit('validate', { 
-    valid: errors.filter(e => e.type === 'syntax').length === 0, 
-    errors: errors 
+  emit('validate', {
+    valid: errors.filter(e => e.type === 'error').length === 0,
+    errors: errors
   })
-  
-  return errors.filter(e => e.type === 'syntax').length === 0
+
+  return errors.filter(e => e.type === 'error').length === 0
 }
 
 defineExpose({

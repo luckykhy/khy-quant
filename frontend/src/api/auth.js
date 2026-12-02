@@ -16,17 +16,19 @@ export const register = (userData) => {
   })
 }
 
-export const getCurrentUser = () => {
+export const getCurrentUser = (config = {}) => {
   return request({
     url: '/auth/me',
-    method: 'get'
+    method: 'get',
+    ...config
   })
 }
 
-export const logout = () => {
+export const logout = (config = {}) => {
   return request({
     url: '/auth/logout',
-    method: 'post'
+    method: 'post',
+    ...config
   })
 }
 

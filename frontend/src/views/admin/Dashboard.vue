@@ -1,515 +1,1691 @@
 <template>
-  <div class="admin-dashboard">
-    <div class="dashboard-header">
-      <h1>管理员控制台</h1>
-      <p>系统管理和用户活动监控</p>
-    </div>
+  <div class="admin-panel">
+    <!-- 顶部统计卡片 -->
+    <el-row :gutter="16" class="stats-row">
+      <el-col :span="6">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-num">{{ stats.totalUsers }}</div>
+          <div class="stat-label">注册用户</div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-num">{{ stats.totalStrategies }}</div>
+          <div class="stat-label">策略总数</div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-num">{{ stats.totalAnnouncements }}</div>
+          <div class="stat-label">公告总数</div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-num">{{ stats.onlineUsers }}</div>
+          <div class="stat-label">当前在线</div>
+        </el-card>
+      </el-col>
+    </el-row>
 
-    <!-- 统计卡片 -->
-    <div class="stats-grid">
-      <el-card class="stat-card">
-        <div class="stat-content">
-          <div class="stat-icon">
-            <el-icon><User /></el-icon>
-          </div>
-          <div class="stat-info">
-            <h3>{{ stats.totalUsers || 0 }}</h3>
-            <p>总用户数</p>
-          </div>
-        </div>
-      </el-card>
+    <!-- 功能标签页 -->
+    <el-tabs v-model="activeTab" type="border-card" class="main-tabs">
 
-      <el-card class="stat-card">
-        <div class="stat-content">
-          <div class="stat-icon">
-            <el-icon><Connection /></el-icon>
-          </div>
-          <div class="stat-info">
-            <h3>{{ stats.activeUsers || 0 }}</h3>
-            <p>活跃用户</p>
-          </div>
-        </div>
-      </el-card>
-
-      <el-card class="stat-card">
-        <div class="stat-content">
-          <div class="stat-icon">
-            <el-icon><Document /></el-icon>
-          </div>
-          <div class="stat-info">
-            <h3>{{ stats.totalLogs || 0 }}</h3>
-            <p>日志记录</p>
-          </div>
-        </div>
-      </el-card>
-
-      <el-card class="stat-card">
-        <div class="stat-content">
-          <div class="stat-icon">
-            <el-icon><Warning /></el-icon>
-          </div>
-          <div class="stat-info">
-            <h3>{{ stats.failedLogins || 0 }}</h3>
-            <p>登录失败</p>
-          </div>
-        </div>
-      </el-card>
-    </div>
-
-    <!-- 用户日志管理 -->
-    <el-card class="logs-section">
-      <template #header>
-        <div class="section-header">
-          <h2>用户活动日志</h2>
-          <div class="header-actions">
-            <el-button @click="exportLogs" type="primary" size="small">
-              <el-icon><Download /></el-icon>
-              导出日志
-            </el-button>
-            <el-button @click="refreshLogs" size="small">
-              <el-icon><Refresh /></el-icon>
-              刷新
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <!-- 筛选条件 -->
-      <div class="filters">
-        <el-row :gutter="16">
-          <el-col :span="6">
-            <el-select v-model="filters.action" placeholder="操作类型" clearable>
-              <el-option label="登录" value="login" />
-              <el-option label="退出" value="logout" />
-              <el-option label="注册" value="register" />
-            </el-select>
+      <!-- ========== 系统概览 ========== -->
+      <el-tab-pane label="系统概览" name="overview">
+        <el-row :gutter="20">
+          <el-col :span="12">
+            <el-card>
+              <template #header>
+                <div class="section-header">
+                  <span>系统状态</span>
+                  <el-button text size="small" @click="loadSystemStatus">
+                    <el-icon><Refresh /></el-icon>
+                  </el-button>
+                </div>
+              </template>
+              <div class="status-grid" v-loading="systemLoading">
+                <div class="status-item">
+                  <span>数据库</span>
+                  <el-tag :type="systemStatus.database ? 'success' : 'danger'" size="small">
+                    {{ systemStatus.database ? '正常' : '异常' }}
+                  </el-tag>
+                </div>
+                <div class="status-item">
+                  <span>WebSocket</span>
+                  <el-tag :type="systemStatus.websocket ? 'success' : 'danger'" size="small">
+                    {{ systemStatus.websocket ? '正常' : '异常' }}
+                  </el-tag>
+                </div>
+                <div class="status-item">
+                  <span>AI 服务</span>
+                  <el-tag :type="systemStatus.aiService ? 'success' : 'warning'" size="small">
+                    {{ systemStatus.aiService ? '正常' : '离线' }}
+                  </el-tag>
+                </div>
+                <div class="status-item">
+                  <span>系统负载</span>
+                  <el-tag type="info" size="small">{{ systemStatus.load || '-' }}</el-tag>
+                </div>
+              </div>
+            </el-card>
           </el-col>
-          <el-col :span="6">
-            <el-select v-model="filters.status" placeholder="状态" clearable>
+          <el-col :span="12">
+            <el-card>
+              <template #header>
+                <div class="section-header">
+                  <span>最近动态</span>
+                  <el-button text size="small" @click="loadActivities">
+                    <el-icon><Refresh /></el-icon>
+                  </el-button>
+                </div>
+              </template>
+              <div class="activities-list" v-loading="activitiesLoading">
+                <div v-for="a in activities" :key="a.id" class="activity-item">
+                  <div class="activity-dot" />
+                  <div class="activity-body">
+                    <div class="activity-text">{{ a.description }}</div>
+                    <div class="activity-time">{{ formatRelative(a.createdAt) }}</div>
+                  </div>
+                </div>
+                <el-empty v-if="activities.length === 0 && !activitiesLoading" description="暂无动态" :image-size="60" />
+              </div>
+            </el-card>
+          </el-col>
+        </el-row>
+      </el-tab-pane>
+
+      <!-- ========== 用户管理 ========== -->
+      <el-tab-pane label="用户管理" name="users">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-input v-model="users.search" placeholder="搜索用户名/邮箱" clearable style="width:200px">
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+            <el-select v-model="users.filterRole" placeholder="角色" clearable style="width:120px">
+              <el-option label="全部角色" value="" />
+              <el-option label="管理员" value="admin" />
+              <el-option label="普通用户" value="user" />
+            </el-select>
+            <el-select v-model="users.filterStatus" placeholder="状态" clearable style="width:120px">
+              <el-option label="全部状态" value="" />
+              <el-option label="正常" value="active" />
+              <el-option label="停用" value="inactive" />
+              <el-option label="封禁" value="banned" />
+            </el-select>
+          </div>
+          <div class="toolbar-right">
+            <el-button type="primary" @click="users.showCreate = true">
+              <el-icon><Plus /></el-icon> 新建用户
+            </el-button>
+            <el-button @click="fetchUsers" :loading="users.loading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+        </div>
+
+        <el-table :data="filteredUsers" v-loading="users.loading" stripe>
+          <el-table-column prop="id" label="ID" width="70" sortable />
+          <el-table-column prop="username" label="用户名" min-width="120" sortable />
+          <el-table-column prop="email" label="邮箱" min-width="180" />
+          <el-table-column prop="role" label="角色" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.role === 'admin' ? 'danger' : 'primary'" size="small">
+                {{ row.role === 'admin' ? '管理员' : '用户' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="userStatusType(row.status)" size="small">{{ userStatusText(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="lastLoginAt" label="最后登录" width="160">
+            <template #default="{ row }">{{ row.lastLoginAt ? fmtDate(row.lastLoginAt) : '从未登录' }}</template>
+          </el-table-column>
+          <el-table-column prop="createdAt" label="注册时间" width="160">
+            <template #default="{ row }">{{ fmtDate(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="220" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="openEditUser(row)">编辑</el-button>
+              <el-button size="small" type="warning" @click="openResetPwd(row)">重置密码</el-button>
+              <el-button size="small" type="danger" @click="deleteUser(row)" :disabled="row.id === userStore.user?.id">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="inline-stats">
+          <el-statistic title="总计" :value="users.list.length" />
+          <el-statistic title="管理员" :value="users.list.filter(u => u.role === 'admin').length" />
+          <el-statistic title="正常" :value="users.list.filter(u => u.status === 'active').length" />
+        </div>
+
+        <!-- 新建用户对话框 -->
+        <el-dialog v-model="users.showCreate" title="新建用户" width="480px" @close="resetCreateForm">
+          <el-form ref="createFormRef" :model="users.createForm" :rules="users.createRules" label-width="80px">
+            <el-form-item label="用户名" prop="username">
+              <el-input v-model="users.createForm.username" />
+            </el-form-item>
+            <el-form-item label="邮箱" prop="email">
+              <el-input v-model="users.createForm.email" />
+            </el-form-item>
+            <el-form-item label="密码" prop="password">
+              <el-input v-model="users.createForm.password" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="角色" prop="role">
+              <el-select v-model="users.createForm.role">
+                <el-option label="普通用户" value="user" />
+                <el-option label="管理员" value="admin" />
+              </el-select>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="users.showCreate = false">取消</el-button>
+            <el-button type="primary" @click="handleCreateUser" :loading="users.createLoading">创建</el-button>
+          </template>
+        </el-dialog>
+
+        <!-- 编辑用户对话框 -->
+        <el-dialog v-model="users.showEdit" title="编辑用户" width="480px">
+          <el-form ref="editFormRef" :model="users.editForm" :rules="users.editRules" label-width="80px">
+            <el-form-item label="用户名" prop="username">
+              <el-input v-model="users.editForm.username" />
+            </el-form-item>
+            <el-form-item label="邮箱" prop="email">
+              <el-input v-model="users.editForm.email" />
+            </el-form-item>
+            <el-form-item label="角色" prop="role">
+              <el-select v-model="users.editForm.role">
+                <el-option label="普通用户" value="user" />
+                <el-option label="管理员" value="admin" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="状态" prop="status">
+              <el-select v-model="users.editForm.status">
+                <el-option label="正常" value="active" />
+                <el-option label="停用" value="inactive" />
+                <el-option label="封禁" value="banned" />
+              </el-select>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="users.showEdit = false">取消</el-button>
+            <el-button type="primary" @click="handleEditUser" :loading="users.editLoading">保存</el-button>
+          </template>
+        </el-dialog>
+
+        <!-- 重置密码对话框 -->
+        <el-dialog v-model="users.showPwd" title="重置密码" width="400px">
+          <el-form ref="pwdFormRef" :model="users.pwdForm" :rules="users.pwdRules" label-width="90px">
+            <el-form-item label="用户">
+              <el-input :value="users.selectedUser?.username" disabled />
+            </el-form-item>
+            <el-form-item label="新密码" prop="newPassword">
+              <el-input v-model="users.pwdForm.newPassword" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="确认密码" prop="confirmPassword">
+              <el-input v-model="users.pwdForm.confirmPassword" type="password" show-password />
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="users.showPwd = false">取消</el-button>
+            <el-button type="primary" @click="handleResetPwd" :loading="users.pwdLoading">确认重置</el-button>
+          </template>
+        </el-dialog>
+      </el-tab-pane>
+
+      <!-- ========== 公告管理 ========== -->
+      <el-tab-pane label="公告管理" name="announcements">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-select v-model="ann.filterStatus" placeholder="状态" clearable @change="loadAnnouncements" style="width:120px">
+              <el-option label="全部" value="" />
+              <el-option label="已发布" value="published" />
+              <el-option label="草稿" value="draft" />
+              <el-option label="已归档" value="archived" />
+            </el-select>
+            <el-select v-model="ann.filterType" placeholder="类型" clearable @change="loadAnnouncements" style="width:120px">
+              <el-option label="全部" value="" />
+              <el-option label="系统" value="system" />
+              <el-option label="维护" value="maintenance" />
+              <el-option label="功能" value="feature" />
+              <el-option label="警告" value="warning" />
+              <el-option label="通知" value="info" />
+            </el-select>
+          </div>
+          <div class="toolbar-right">
+            <el-button type="primary" @click="showAnnCreate">
+              <el-icon><Plus /></el-icon> 发布公告
+            </el-button>
+            <el-button @click="loadAnnouncements" :loading="ann.loading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+        </div>
+
+        <el-table :data="ann.list" v-loading="ann.loading" stripe>
+          <el-table-column prop="id" label="ID" width="60" />
+          <el-table-column prop="title" label="标题" min-width="200">
+            <template #default="{ row }">
+              <el-tag v-if="row.isSticky" type="danger" size="small" style="margin-right:4px">置顶</el-tag>
+              <span>{{ row.title }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="type" label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag :type="annTypeColor(row.type)" size="small">{{ annTypeLabel(row.type) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="annStatusColor(row.status)" size="small">{{ annStatusLabel(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="actualReadCount" label="阅读" width="70" />
+          <el-table-column prop="publishAt" label="发布时间" width="160">
+            <template #default="{ row }">{{ fmtDate(row.publishAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="viewAnnouncement(row)">查看</el-button>
+              <el-button size="small" type="primary" @click="editAnnouncement(row)">编辑</el-button>
+              <el-button size="small" type="danger" @click="deleteAnnouncement(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination
+          v-if="ann.total > 0"
+          @current-change="(p) => { ann.page = p; loadAnnouncements() }"
+          :current-page="ann.page" :page-size="ann.pageSize" :total="ann.total"
+          layout="prev, pager, next, total"
+          style="margin-top:16px; justify-content:center"
+        />
+
+        <!-- 创建/编辑公告对话框 -->
+        <el-dialog :title="ann.dialogMode === 'create' ? '发布公告' : '编辑公告'" v-model="ann.dialogVisible" width="700px">
+          <el-form ref="annFormRef" :model="ann.form" :rules="ann.formRules" label-width="80px">
+            <el-form-item label="标题" prop="title">
+              <el-input v-model="ann.form.title" />
+            </el-form-item>
+            <el-form-item label="内容" prop="content">
+              <el-input v-model="ann.form.content" type="textarea" :rows="6" placeholder="支持 Markdown 格式" />
+            </el-form-item>
+            <el-row :gutter="20">
+              <el-col :span="8">
+                <el-form-item label="类型" prop="type">
+                  <el-select v-model="ann.form.type">
+                    <el-option label="系统" value="system" />
+                    <el-option label="维护" value="maintenance" />
+                    <el-option label="功能" value="feature" />
+                    <el-option label="警告" value="warning" />
+                    <el-option label="通知" value="info" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="优先级" prop="priority">
+                  <el-select v-model="ann.form.priority">
+                    <el-option label="紧急" value="urgent" />
+                    <el-option label="高" value="high" />
+                    <el-option label="普通" value="normal" />
+                    <el-option label="低" value="low" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="发布时间">
+                  <el-date-picker v-model="ann.form.publishAt" type="datetime" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DD HH:mm:ss" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row :gutter="20">
+              <el-col :span="12">
+                <el-form-item label="过期时间">
+                  <el-date-picker v-model="ann.form.expireAt" type="datetime" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DD HH:mm:ss" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="选项">
+                  <el-checkbox v-model="ann.form.isSticky">置顶</el-checkbox>
+                  <el-checkbox v-model="ann.form.isPopup">弹窗显示</el-checkbox>
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </el-form>
+          <template #footer>
+            <el-button @click="ann.dialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="saveAnnouncement" :loading="ann.saving">
+              {{ ann.dialogMode === 'create' ? '发布' : '保存' }}
+            </el-button>
+          </template>
+        </el-dialog>
+
+        <!-- 查看公告对话框 -->
+        <el-dialog title="公告详情" v-model="ann.viewVisible" width="650px">
+          <div v-if="ann.current" class="detail-view">
+            <h3>{{ ann.current.title }}</h3>
+            <div class="detail-meta">
+              <el-tag :type="annTypeColor(ann.current.type)" size="small">{{ annTypeLabel(ann.current.type) }}</el-tag>
+              <span class="meta-time">{{ fmtDate(ann.current.publishAt) }}</span>
+            </div>
+            <pre class="detail-pre">{{ ann.current.content }}</pre>
+            <p class="detail-footer">阅读数: {{ ann.current.actualReadCount || 0 }} | 作者: {{ ann.current.author?.username }}</p>
+          </div>
+        </el-dialog>
+      </el-tab-pane>
+
+      <!-- ========== 反馈管理 ========== -->
+      <el-tab-pane name="feedback">
+        <template #label>
+          <span>反馈管理</span>
+          <el-badge :value="fb.unreadCount" v-if="fb.unreadCount > 0" style="margin-left:6px" />
+        </template>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-select v-model="fb.filterType" placeholder="类型" clearable @change="loadFeedbacks" style="width:120px">
+              <el-option label="全部" value="" />
+              <el-option label="缺陷" value="bug" />
+              <el-option label="建议" value="suggestion" />
+              <el-option label="需求" value="feature" />
+              <el-option label="其他" value="other" />
+            </el-select>
+            <el-select v-model="fb.filterStatus" placeholder="状态" clearable @change="loadFeedbacks" style="width:120px">
+              <el-option label="全部" value="" />
+              <el-option label="待处理" value="pending" />
+              <el-option label="处理中" value="processing" />
+              <el-option label="已解决" value="resolved" />
+              <el-option label="已关闭" value="closed" />
+            </el-select>
+            <el-input v-model="fb.search" placeholder="搜索" clearable @keyup.enter="loadFeedbacks" style="width:180px">
+              <template #append><el-button @click="loadFeedbacks" :icon="Search" /></template>
+            </el-input>
+          </div>
+          <div class="toolbar-right">
+            <el-button @click="loadFeedbacks" :loading="fb.loading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+        </div>
+
+        <el-table :data="fb.list" v-loading="fb.loading" stripe>
+          <el-table-column prop="id" label="ID" width="60" />
+          <el-table-column prop="title" label="标题" min-width="200">
+            <template #default="{ row }">
+              <el-tag :type="fbPriorityColor(row.priority)" size="small" style="margin-right:4px">{{ fbPriorityLabel(row.priority) }}</el-tag>
+              <span>{{ row.title }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="type" label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag :type="fbTypeColor(row.type)" size="small">{{ fbTypeLabel(row.type) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="用户" width="100">
+            <template #default="{ row }">{{ row.user?.username }}</template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="fbStatusColor(row.status)" size="small">{{ fbStatusLabel(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="createdAt" label="提交时间" width="160">
+            <template #default="{ row }">{{ fmtDate(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="viewFeedback(row)">查看</el-button>
+              <el-button size="small" type="primary" @click="openReplyFeedback(row)" :disabled="row.status === 'closed'">回复</el-button>
+              <el-button size="small" type="danger" @click="deleteFeedback(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination
+          v-if="fb.total > 0"
+          @current-change="(p) => { fb.page = p; loadFeedbacks() }"
+          :current-page="fb.page" :page-size="fb.pageSize" :total="fb.total"
+          layout="prev, pager, next, total"
+          style="margin-top:16px; justify-content:center"
+        />
+
+        <!-- 查看反馈对话框 -->
+        <el-dialog title="反馈详情" v-model="fb.viewVisible" width="700px">
+          <div v-if="fb.current" class="detail-view">
+            <h3>{{ fb.current.title }}</h3>
+            <div class="detail-meta">
+              <el-tag :type="fbTypeColor(fb.current.type)" size="small">{{ fbTypeLabel(fb.current.type) }}</el-tag>
+              <el-tag :type="fbStatusColor(fb.current.status)" size="small">{{ fbStatusLabel(fb.current.status) }}</el-tag>
+            </div>
+            <pre class="detail-pre">{{ fb.current.content }}</pre>
+            <p>用户: {{ fb.current.user?.username }} | 联系方式: {{ fb.current.contactInfo || '未提供' }} | {{ fmtDate(fb.current.createdAt) }}</p>
+            <div v-if="fb.current.adminReply" class="admin-reply-box">
+              <h4>管理员回复:</h4>
+              <pre class="detail-pre reply-pre">{{ fb.current.adminReply }}</pre>
+              <p class="reply-meta">由 {{ fb.current.admin?.username }} 回复于 {{ fmtDate(fb.current.repliedAt) }}</p>
+            </div>
+          </div>
+        </el-dialog>
+
+        <!-- 回复反馈对话框 -->
+        <el-dialog title="回复反馈" v-model="fb.replyVisible" width="650px">
+          <div v-if="fb.current" class="reply-form">
+            <div class="feedback-summary">
+              <h4>{{ fb.current.title }}</h4>
+              <p>{{ fb.current.content }}</p>
+            </div>
+            <el-form ref="replyFormRef" :model="fb.replyForm" :rules="fb.replyRules" label-width="80px">
+              <el-form-item label="回复" prop="adminReply">
+                <el-input v-model="fb.replyForm.adminReply" type="textarea" :rows="5" />
+              </el-form-item>
+              <el-form-item label="状态" prop="status">
+                <el-select v-model="fb.replyForm.status">
+                  <el-option label="处理中" value="processing" />
+                  <el-option label="已解决" value="resolved" />
+                  <el-option label="已关闭" value="closed" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+          </div>
+          <template #footer>
+            <el-button @click="fb.replyVisible = false">取消</el-button>
+            <el-button type="primary" @click="submitReply" :loading="fb.replying">提交回复</el-button>
+          </template>
+        </el-dialog>
+      </el-tab-pane>
+
+      <!-- ========== 系统设置 ========== -->
+      <el-tab-pane label="系统设置" name="system">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-button @click="initializeSettings" :loading="sys.initLoading">
+              <el-icon><Setting /></el-icon> 初始化默认设置
+            </el-button>
+          </div>
+          <div class="toolbar-right">
+            <el-button type="primary" @click="saveSettings" :loading="sys.saveLoading">
+              <el-icon><Check /></el-icon> 保存设置
+            </el-button>
+            <el-button @click="refreshSystemInfo" :loading="sys.infoLoading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+        </div>
+
+        <el-row :gutter="20">
+          <el-col :span="8">
+            <el-card v-if="sys.systemInfo">
+              <template #header><span>系统信息</span></template>
+              <el-descriptions :column="1" border size="small">
+                <el-descriptions-item label="系统名称">{{ sys.systemInfo.settings?.system?.find(s => s.key === 'system.name')?.value || 'KHY-Quant' }}</el-descriptions-item>
+                <el-descriptions-item label="版本">{{ sys.systemInfo.settings?.system?.find(s => s.key === 'system.version')?.value || '1.0.0' }}</el-descriptions-item>
+                <el-descriptions-item label="Node.js">{{ sys.systemInfo.systemInfo?.nodeVersion }}</el-descriptions-item>
+                <el-descriptions-item label="平台">{{ sys.systemInfo.systemInfo?.platform }}</el-descriptions-item>
+                <el-descriptions-item label="运行时间">{{ formatUptime(sys.systemInfo.systemInfo?.uptime) }}</el-descriptions-item>
+                <el-descriptions-item label="内存使用">{{ formatMemory(sys.systemInfo.systemInfo?.memoryUsage?.used) }} / {{ formatMemory(sys.systemInfo.systemInfo?.memoryUsage?.total) }}</el-descriptions-item>
+              </el-descriptions>
+            </el-card>
+          </el-col>
+          <el-col :span="16">
+            <el-card>
+              <el-tabs v-model="sys.activeSettingsTab">
+                <el-tab-pane
+                  v-for="(settings, category) in sys.groupedSettings"
+                  :key="category"
+                  :label="sysCategoryLabel(category)"
+                  :name="category"
+                >
+                  <el-form :model="sys.form" label-width="160px" style="padding:10px 0">
+                    <el-form-item v-for="s in settings" :key="s.key" :label="s.description || s.key">
+                      <el-switch v-if="s.type === 'boolean'" v-model="sys.form[s.key]" :disabled="!s.isEditable" />
+                      <el-input-number v-else-if="s.type === 'number'" v-model="sys.form[s.key]" :disabled="!s.isEditable" style="width:200px" />
+                      <el-input v-else-if="s.type === 'text'" v-model="sys.form[s.key]" type="textarea" :disabled="!s.isEditable" :rows="3" style="width:400px" />
+                      <el-input v-else v-model="sys.form[s.key]" :disabled="!s.isEditable" style="width:300px" />
+                      <el-button v-if="s.isEditable" size="small" style="margin-left:10px" @click="resetSetting(s.key)">重置</el-button>
+                    </el-form-item>
+                  </el-form>
+                </el-tab-pane>
+              </el-tabs>
+            </el-card>
+          </el-col>
+        </el-row>
+
+        <el-alert
+          v-if="sys.form['system.maintenance_mode']"
+          title="维护模式已开启 — 普通用户无法访问系统"
+          type="warning" :closable="false" show-icon style="margin-top:16px"
+        />
+
+        <!-- K-Line Period Management -->
+        <el-divider content-position="left">K线周期显示管理</el-divider>
+        <el-card shadow="never" style="margin-bottom: 16px;">
+          <div style="margin-bottom: 12px; color: #606266; font-size: 13px;">
+            控制前端交易页面可见的K线时间周期。勾选后用户才能在交易页面切换对应周期。
+          </div>
+          <el-checkbox-group v-model="klinePeriods" @change="saveKlinePeriods">
+            <el-checkbox label="1m">1分钟线</el-checkbox>
+            <el-checkbox label="5m">5分钟线</el-checkbox>
+            <el-checkbox label="15m">15分钟线</el-checkbox>
+            <el-checkbox label="30m">30分钟线</el-checkbox>
+            <el-checkbox label="1h">1小时线</el-checkbox>
+            <el-checkbox label="daily" disabled>日线（默认）</el-checkbox>
+            <el-checkbox label="weekly">周线</el-checkbox>
+            <el-checkbox label="monthly">月线</el-checkbox>
+          </el-checkbox-group>
+          <div v-if="klinePeriodSaving" style="margin-top: 8px; color: #909399; font-size: 12px;">保存中...</div>
+        </el-card>
+
+        <!-- AKShare Version Management -->
+        <el-divider content-position="left">AKShare 数据源版本管理</el-divider>
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="当前版本">
+            <el-tag type="info">{{ akshareStatus.currentVersion || '检测中...' }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="最新版本">
+            <el-tag :type="akshareStatus.latestVersion && akshareStatus.currentVersion !== akshareStatus.latestVersion ? 'warning' : 'success'">
+              {{ akshareStatus.latestVersion || '未知' }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="上次检查">
+            {{ akshareStatus.lastCheckTime ? new Date(akshareStatus.lastCheckTime).toLocaleString('zh-CN') : '从未检查' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="下次检查">
+            {{ akshareStatus.nextCheckIn || '—' }}
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div style="margin-top: 12px; display: flex; gap: 8px; align-items: center;">
+          <el-button type="primary" @click="checkAKShare" :loading="akshareChecking" size="small">
+            立即检查更新
+          </el-button>
+          <span v-if="akshareStatus.isUpdating" style="color: #e6a23c;">
+            正在升级中...
+          </span>
+          <span v-if="akshareStatus.currentVersion && akshareStatus.currentVersion === akshareStatus.latestVersion" style="color: #67c23a;">
+            已是最新版本
+          </span>
+        </div>
+
+        <div v-if="akshareStatus.updateHistory?.length > 0" style="margin-top: 12px;">
+          <div style="font-weight: 500; margin-bottom: 8px; color: #606266;">最近更新记录</div>
+          <el-table :data="akshareStatus.updateHistory" size="small">
+            <el-table-column label="时间" width="160">
+              <template #default="{row}">{{ new Date(row.time).toLocaleString('zh-CN') }}</template>
+            </el-table-column>
+            <el-table-column label="升级路径" min-width="150">
+              <template #default="{row}">{{ row.fromVersion }} → {{ row.toVersion }}</template>
+            </el-table-column>
+            <el-table-column label="结果" width="80">
+              <template #default="{row}">
+                <el-tag :type="row.success ? 'success' : 'danger'" size="small">
+                  {{ row.success ? '成功' : '失败' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="duration" label="耗时" width="80" />
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <!-- ========== 操作日志 ========== -->
+      <el-tab-pane label="操作日志" name="logs">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <el-input v-model="logs.filters.search" placeholder="搜索用户/描述" clearable style="width:200px" @keyup.enter="fetchLogs">
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+            <el-select v-model="logs.filters.action" placeholder="操作类型" clearable @change="fetchLogs" style="width:140px">
+              <el-option label="全部" value="" />
+              <el-option label="登录" value="login" />
+              <el-option label="登出" value="logout" />
+              <el-option label="注册" value="register" />
+              <el-option label="修改密码" value="password_change" />
+              <el-option label="管理员重置密码" value="password_reset_by_admin" />
+              <el-option label="管理员删除账号" value="account_deleted_by_admin" />
+              <el-option label="管理员更新" value="profile_update_by_admin" />
+            </el-select>
+            <el-select v-model="logs.filters.status" placeholder="状态" clearable @change="fetchLogs" style="width:110px">
+              <el-option label="全部" value="" />
               <el-option label="成功" value="success" />
               <el-option label="失败" value="failed" />
               <el-option label="警告" value="warning" />
             </el-select>
-          </el-col>
-          <el-col :span="6">
             <el-date-picker
-              v-model="dateRange"
+              v-model="logs.dateRange" type="datetimerange"
+              range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间"
+              format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DD HH:mm:ss"
+              @change="handleLogDateChange"
+            />
+          </div>
+          <div class="toolbar-right">
+            <el-button @click="exportLogs" :loading="logs.exportLoading">
+              <el-icon><Download /></el-icon> 导出
+            </el-button>
+            <el-button @click="logs.showCleanup = true">
+              <el-icon><Delete /></el-icon> 清理
+            </el-button>
+            <el-button @click="fetchLogs" :loading="logs.loading">
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
+        </div>
+
+        <el-table :data="logs.list" v-loading="logs.loading" stripe>
+          <el-table-column prop="id" label="ID" width="70" sortable />
+          <el-table-column prop="username" label="用户" width="120" sortable />
+          <el-table-column prop="action" label="操作" width="140">
+            <template #default="{ row }">
+              <el-tag :type="logActionType(row.action)" size="small">{{ logActionText(row.action) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="actionDescription" label="描述" min-width="200" />
+          <el-table-column prop="ipAddress" label="IP 地址" width="130" />
+          <el-table-column prop="status" label="状态" width="80">
+            <template #default="{ row }">
+              <el-tag :type="logStatusType(row.status)" size="small">{{ logStatusText(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="timestamp" label="时间" width="160">
+            <template #default="{ row }">{{ fmtDate(row.timestamp) }}</template>
+          </el-table-column>
+          <el-table-column label="" width="80" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="viewLogDetail(row)">详情</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pagination-center">
+          <el-pagination
+            v-model:current-page="logs.page" v-model:page-size="logs.limit"
+            :page-sizes="[10, 20, 50, 100]" :total="logs.total"
+            layout="total, sizes, prev, pager, next"
+            @size-change="fetchLogs" @current-change="fetchLogs"
+          />
+        </div>
+
+        <!-- 日志详情对话框 -->
+        <el-dialog title="日志详情" v-model="logs.showDetail" width="600px">
+          <el-descriptions v-if="logs.selected" :column="1" border>
+            <el-descriptions-item label="ID">{{ logs.selected.id }}</el-descriptions-item>
+            <el-descriptions-item label="用户">{{ logs.selected.username }} (ID: {{ logs.selected.userId }})</el-descriptions-item>
+            <el-descriptions-item label="操作">
+              <el-tag :type="logActionType(logs.selected.action)" size="small">{{ logActionText(logs.selected.action) }}</el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="描述">{{ logs.selected.actionDescription }}</el-descriptions-item>
+            <el-descriptions-item label="IP 地址">{{ logs.selected.ipAddress || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="浏览器">{{ logs.selected.userAgent || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="状态">
+              <el-tag :type="logStatusType(logs.selected.status)" size="small">{{ logStatusText(logs.selected.status) }}</el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="时间">{{ fmtDate(logs.selected.timestamp) }}</el-descriptions-item>
+            <el-descriptions-item v-if="logs.selected.details" label="详细数据">
+              <pre class="detail-pre">{{ JSON.stringify(logs.selected.details, null, 2) }}</pre>
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-dialog>
+
+        <!-- 清理对话框 -->
+        <el-dialog title="清理旧日志" v-model="logs.showCleanup" width="400px">
+          <el-form label-width="100px">
+            <el-form-item label="保留天数">
+              <el-input-number v-model="logs.cleanupForm.daysToKeep" :min="1" :max="365" />
+              <div style="font-size:12px;color:#909399;margin-top:4px">
+                超过 {{ logs.cleanupForm.daysToKeep }} 天的日志将被永久删除
+              </div>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="logs.showCleanup = false">取消</el-button>
+            <el-button type="danger" @click="handleCleanup" :loading="logs.cleanupLoading">确认清理</el-button>
+          </template>
+        </el-dialog>
+      </el-tab-pane>
+
+      <!-- ========== 资金管理 ========== -->
+      <el-tab-pane label="资金管理" name="funds">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <span style="font-weight:600">所有用户资金概览</span>
+          </div>
+          <div class="toolbar-right">
+            <el-button @click="loadFunds" :loading="fundsLoading">
+              <el-icon><Refresh /></el-icon> 刷新
+            </el-button>
+          </div>
+        </div>
+
+        <el-table :data="fundsData" v-loading="fundsLoading" stripe border>
+          <el-table-column prop="username" label="用户名" width="120" />
+          <el-table-column prop="email" label="邮箱" min-width="160" />
+          <el-table-column label="初始资金" width="130">
+            <template #default="{ row }">
+              ¥{{ Number(row.initialFunds).toLocaleString() }}
+            </template>
+          </el-table-column>
+          <el-table-column label="可用资金" width="130">
+            <template #default="{ row }">
+              <span :style="{ color: Number(row.availableFunds) >= row.initialFunds ? '#67c23a' : '#f56c6c' }">
+                ¥{{ Number(row.availableFunds).toLocaleString() }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="累计盈亏" width="120">
+            <template #default="{ row }">
+              <span :style="{ color: Number(row.totalProfit) >= 0 ? '#67c23a' : '#f56c6c' }">
+                {{ Number(row.totalProfit) >= 0 ? '+' : '' }}¥{{ Number(row.totalProfit).toLocaleString() }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="tradeCount" label="交易次数" width="90" />
+          <el-table-column label="状态" width="80">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'active' ? 'success' : 'danger'" size="small">
+                {{ row.status === 'active' ? '正常' : row.status === 'banned' ? '已封禁' : '未激活' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="100" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" @click="viewUserTrades(row.userId, row.username)">
+                查看交易
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- ========== 交易记录 ========== -->
+      <el-tab-pane label="交易记录" name="trades">
+        <el-form :inline="true" class="filter-form">
+          <el-form-item label="用户">
+            <el-input v-model="tradeFilter.userId" placeholder="用户ID" style="width:100px" clearable />
+          </el-form-item>
+          <el-form-item label="标的">
+            <el-input v-model="tradeFilter.symbol" placeholder="如 sh600519" style="width:130px" clearable />
+          </el-form-item>
+          <el-form-item label="方向">
+            <el-select v-model="tradeFilter.side" placeholder="全部" style="width:90px" clearable>
+              <el-option label="买入" value="buy" />
+              <el-option label="卖出" value="sell" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="tradeFilter.status" placeholder="全部" style="width:110px" clearable>
+              <el-option label="待成交" value="pending" />
+              <el-option label="已成交" value="filled" />
+              <el-option label="已取消" value="cancelled" />
+              <el-option label="已拒绝" value="rejected" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="类型">
+            <el-select v-model="tradeFilter.type" placeholder="全部" style="width:100px" clearable>
+              <el-option label="模拟交易" value="paper" />
+              <el-option label="回测" value="backtest" />
+              <el-option label="实盘" value="live" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="日期">
+            <el-date-picker
+              v-model="tradeFilter.dateRange"
               type="daterange"
               range-separator="至"
               start-placeholder="开始日期"
               end-placeholder="结束日期"
-              format="YYYY-MM-DD"
+              style="width:220px"
               value-format="YYYY-MM-DD"
-              @change="handleDateChange"
             />
-          </el-col>
-          <el-col :span="6">
-            <el-input
-              v-model="filters.search"
-              placeholder="搜索用户名或IP"
-              @keyup.enter="loadLogs"
-              clearable
-            >
-              <template #append>
-                <el-button @click="loadLogs">
-                  <el-icon><Search /></el-icon>
-                </el-button>
-              </template>
-            </el-input>
-          </el-col>
-        </el-row>
-      </div>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadTrades">查询</el-button>
+            <el-button @click="resetTradeFilter">重置</el-button>
+          </el-form-item>
+        </el-form>
 
-      <!-- 日志表格 -->
-      <el-table 
-        :data="logs" 
-        v-loading="loading"
-        stripe
-        style="width: 100%"
-        @sort-change="handleSortChange"
-      >
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column prop="username" label="用户名" width="120" />
-        <el-table-column prop="action" label="操作" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getActionTagType(row.action)">
-              {{ getActionText(row.action) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="actionDescription" label="描述" min-width="200" />
-        <el-table-column prop="ipAddress" label="IP地址" width="140" />
-        <el-table-column prop="status" label="状态" width="80">
-          <template #default="{ row }">
-            <el-tag :type="getStatusTagType(row.status)">
-              {{ getStatusText(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="timestamp" label="时间" width="180" sortable="custom">
-          <template #default="{ row }">
-            {{ formatTime(row.timestamp) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }">
-            <el-button @click="viewLogDetails(row)" type="text" size="small">
-              详情
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
-      <!-- 分页 -->
-      <div class="pagination">
-        <el-pagination
-          v-model:current-page="pagination.page"
-          v-model:page-size="pagination.limit"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="pagination.total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @size-change="handleSizeChange"
-          @current-change="handleCurrentChange"
+        <el-alert
+          v-if="tradeFilter.viewingUser"
+          :title="`当前查看：${tradeFilter.viewingUser} 的交易记录`"
+          type="info" show-icon closable
+          @close="clearUserFilter"
+          style="margin-bottom:12px"
         />
-      </div>
-    </el-card>
 
-    <!-- 日志详情对话框 -->
-    <el-dialog v-model="detailDialog.visible" title="日志详情" width="600px">
-      <div v-if="detailDialog.log" class="log-details">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="ID">{{ detailDialog.log.id }}</el-descriptions-item>
-          <el-descriptions-item label="用户ID">{{ detailDialog.log.userId }}</el-descriptions-item>
-          <el-descriptions-item label="用户名">{{ detailDialog.log.username }}</el-descriptions-item>
-          <el-descriptions-item label="操作类型">{{ getActionText(detailDialog.log.action) }}</el-descriptions-item>
-          <el-descriptions-item label="操作描述" :span="2">{{ detailDialog.log.actionDescription }}</el-descriptions-item>
-          <el-descriptions-item label="IP地址">{{ detailDialog.log.ipAddress }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="getStatusTagType(detailDialog.log.status)">
-              {{ getStatusText(detailDialog.log.status) }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="时间" :span="2">{{ formatTime(detailDialog.log.timestamp) }}</el-descriptions-item>
-          <el-descriptions-item label="用户代理" :span="2">
-            <div class="user-agent">{{ detailDialog.log.userAgent }}</div>
-          </el-descriptions-item>
-        </el-descriptions>
-        
-        <div v-if="detailDialog.log.details" class="details-section">
-          <h4>详细信息</h4>
-          <pre class="details-json">{{ JSON.stringify(detailDialog.log.details, null, 2) }}</pre>
+        <el-table :data="tradesData" v-loading="tradesLoading" stripe border>
+          <el-table-column prop="id" label="订单ID" width="80" />
+          <el-table-column label="用户" width="100">
+            <template #default="{ row }">{{ row.user?.username || row.user_id }}</template>
+          </el-table-column>
+          <el-table-column prop="symbol" label="标的代码" width="110" />
+          <el-table-column label="方向" width="70">
+            <template #default="{ row }">
+              <el-tag :type="row.side === 'buy' ? 'danger' : 'success'" size="small">
+                {{ row.side === 'buy' ? '买入' : '卖出' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="quantity" label="数量" width="90" />
+          <el-table-column label="价格" width="100">
+            <template #default="{ row }">¥{{ Number(row.price).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column label="金额" width="120">
+            <template #default="{ row }">¥{{ Number(row.amount).toLocaleString() }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag :type="{ pending:'warning', filled:'success', cancelled:'info', rejected:'danger' }[row.status]" size="small">
+                {{ { pending:'待成交', filled:'已成交', cancelled:'已取消', rejected:'已拒绝' }[row.status] }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">
+              {{ { paper:'模拟', backtest:'回测', live:'实盘' }[row.type] || row.type }}
+            </template>
+          </el-table-column>
+          <el-table-column label="盈亏" width="100">
+            <template #default="{ row }">
+              <span v-if="row.profit !== null && row.profit !== undefined" :style="{ color: Number(row.profit) >= 0 ? '#67c23a' : '#f56c6c' }">
+                {{ Number(row.profit) >= 0 ? '+' : '' }}¥{{ Number(row.profit).toFixed(2) }}
+              </span>
+              <span v-else style="color:#909399">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="时间" min-width="150">
+            <template #default="{ row }">{{ fmtDate(row.createdAt) }}</template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pagination-center">
+          <el-pagination
+            v-model:current-page="tradePage"
+            v-model:page-size="tradePageSize"
+            :total="tradeTotal"
+            layout="total, sizes, prev, pager, next"
+            :page-sizes="[20, 50, 100]"
+            @size-change="loadTrades" @current-change="loadTrades"
+          />
         </div>
-      </div>
-    </el-dialog>
+      </el-tab-pane>
+
+    </el-tabs>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { 
-  User, 
-  Connection, 
-  Document, 
-  Warning, 
-  Download, 
-  Refresh, 
-  Search 
+import {
+  Refresh, Setting, Check, Plus, Search, Download, Delete
 } from '@element-plus/icons-vue'
+import request from '@/api/request'
 import { adminAPI } from '@/api/admin'
 
-// 响应式数据
-const loading = ref(false)
-const stats = reactive({
-  totalUsers: 0,
-  activeUsers: 0,
-  totalLogs: 0,
-  failedLogins: 0
-})
+const userStore = useUserStore()
 
-const logs = ref([])
-const dateRange = ref([])
-const filters = reactive({
-  action: '',
-  status: '',
-  search: '',
-  startDate: '',
-  endDate: ''
-})
+// ── 标签页持久化 ──
+const activeTab = ref(localStorage.getItem('adminActiveTab') || 'overview')
+watch(activeTab, (val) => localStorage.setItem('adminActiveTab', val))
 
-const pagination = reactive({
-  page: 1,
-  limit: 20,
-  total: 0
-})
+// ── 通用工具 ──
+const fmtDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 
-const detailDialog = reactive({
-  visible: false,
-  log: null
-})
-
-// 方法
-const loadLogs = async () => {
-  loading.value = true
-  try {
-    const params = {
-      page: pagination.page,
-      limit: pagination.limit,
-      ...filters
-    }
-    
-    const response = await adminAPI.getUserLogs(params)
-    if (response.success) {
-      logs.value = response.data.logs
-      pagination.total = response.data.total
-    }
-  } catch (error) {
-    ElMessage.error('加载日志失败: ' + error.message)
-  } finally {
-    loading.value = false
-  }
+const formatRelative = (time) => {
+  if (!time) return ''
+  const diff = Date.now() - new Date(time).getTime()
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
+  return new Date(time).toLocaleDateString('zh-CN')
 }
+
+const formatUptime = (s) => {
+  if (!s) return '-'
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60)
+  return d > 0 ? `${d}天 ${h}小时 ${m}分钟` : h > 0 ? `${h}小时 ${m}分钟` : `${m}分钟`
+}
+
+const formatMemory = (bytes) => bytes ? `${(bytes / 1048576).toFixed(1)} MB` : '-'
+
+// ═══════════════════════════════════════
+// 顶部统计
+// ═══════════════════════════════════════
+const stats = reactive({ totalUsers: 0, totalStrategies: 0, totalAnnouncements: 0, onlineUsers: 0 })
 
 const loadStats = async () => {
   try {
-    const response = await adminAPI.getUserActivityStats()
-    if (response.success) {
-      const data = response.data
-      stats.totalUsers = data.activeUsers.length
-      stats.activeUsers = data.activeUsers.filter(u => {
-        const lastActivity = new Date(u.lastActivity)
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-        return lastActivity > oneDayAgo
-      }).length
-      stats.totalLogs = data.actionStats.reduce((sum, item) => sum + item.count, 0)
-      stats.failedLogins = data.actionStats.find(item => item.action === 'login_failed')?.count || 0
+    const r = await request.get('/admin/stats')
+    if (r.success) Object.assign(stats, r.data)
+  } catch { /* keep zeros */ }
+}
+
+// ═══════════════════════════════════════
+// 系统概览
+// ═══════════════════════════════════════
+const systemLoading = ref(false)
+const activitiesLoading = ref(false)
+const systemStatus = reactive({ database: false, websocket: false, aiService: false, load: '-' })
+const akshareStatus = ref({})
+const akshareChecking = ref(false)
+const activities = ref([])
+
+const loadSystemStatus = async () => {
+  systemLoading.value = true
+  try {
+    const r = await request.get('/admin/system-status')
+    if (r.success) Object.assign(systemStatus, r.data)
+  } catch { /* keep defaults */ }
+  finally { systemLoading.value = false }
+}
+
+const loadActivities = async () => {
+  activitiesLoading.value = true
+  try {
+    const r = await request.get('/admin/activities')
+    if (r.success) activities.value = r.data
+  } catch { /* keep empty */ }
+  finally { activitiesLoading.value = false }
+}
+
+// ═══════════════════════════════════════
+// 用户管理
+// ═══════════════════════════════════════
+const users = reactive({
+  loading: false, list: [], search: '', filterRole: '', filterStatus: '',
+  showCreate: false, showEdit: false, showPwd: false,
+  createLoading: false, editLoading: false, pwdLoading: false,
+  selectedUser: null,
+  createForm: { username: '', email: '', password: '', role: 'user' },
+  createRules: {
+    username: [{ required: true, message: '请输入用户名', trigger: 'blur' }, { min: 3, max: 50, message: '3-50个字符', trigger: 'blur' }],
+    email: [{ required: true, message: '请输入邮箱', trigger: 'blur' }, { type: 'email', message: '邮箱格式不正确', trigger: 'blur' }],
+    password: [{ required: true, message: '请输入密码', trigger: 'blur' }, { min: 6, message: '至少6个字符', trigger: 'blur' }],
+    role: [{ required: true, message: '请选择角色', trigger: 'change' }]
+  },
+  editForm: { id: null, username: '', email: '', role: '', status: '' },
+  editRules: {
+    username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+    email: [{ required: true, message: '请输入邮箱', trigger: 'blur' }, { type: 'email', message: '邮箱格式不正确', trigger: 'blur' }],
+    role: [{ required: true, message: '请选择角色', trigger: 'change' }],
+    status: [{ required: true, message: '请选择状态', trigger: 'change' }]
+  },
+  pwdForm: { newPassword: '', confirmPassword: '' },
+  pwdRules: {
+    newPassword: [{ required: true, message: '请输入新密码', trigger: 'blur' }, { min: 6, message: '至少6个字符', trigger: 'blur' }],
+    confirmPassword: [{ required: true, message: '请确认密码', trigger: 'blur' }]
+  }
+})
+
+const createFormRef = ref()
+const editFormRef = ref()
+const pwdFormRef = ref()
+
+const filteredUsers = computed(() => {
+  let r = users.list
+  if (users.search) { const kw = users.search.toLowerCase(); r = r.filter(u => u.username.toLowerCase().includes(kw) || u.email.toLowerCase().includes(kw)) }
+  if (users.filterRole) r = r.filter(u => u.role === users.filterRole)
+  if (users.filterStatus) r = r.filter(u => u.status === users.filterStatus)
+  return r
+})
+
+const userStatusType = (s) => ({ active: 'success', inactive: 'warning', banned: 'danger' })[s] || 'info'
+const userStatusText = (s) => ({ active: '正常', inactive: '停用', banned: '封禁' })[s] || s
+
+const fetchUsers = async () => {
+  users.loading = true
+  try { const r = await adminAPI.getUsers(); if (r.success) users.list = r.data }
+  catch (e) { ElMessage.error(e.response?.data?.message || '加载用户列表失败') }
+  finally { users.loading = false }
+}
+
+const resetCreateForm = () => { Object.assign(users.createForm, { username: '', email: '', password: '', role: 'user' }) }
+const openEditUser = (u) => { users.selectedUser = u; Object.assign(users.editForm, { id: u.id, username: u.username, email: u.email, role: u.role, status: u.status }); users.showEdit = true }
+const openResetPwd = (u) => { users.selectedUser = u; users.pwdForm.newPassword = ''; users.pwdForm.confirmPassword = ''; users.showPwd = true }
+
+const handleCreateUser = async () => {
+  try { await createFormRef.value.validate(); users.createLoading = true
+    const r = await adminAPI.createUser(users.createForm)
+    if (r.success) { ElMessage.success('用户创建成功'); users.showCreate = false; fetchUsers(); loadStats() }
+  } catch (e) { if (e.response) ElMessage.error(e.response.data?.message || '创建失败') }
+  finally { users.createLoading = false }
+}
+
+const handleEditUser = async () => {
+  try { await editFormRef.value.validate(); users.editLoading = true
+    const { id, username, email, role, status } = users.editForm
+    const r = await adminAPI.updateUser(id, { username, email, role, status })
+    if (r.success) { ElMessage.success('用户更新成功'); users.showEdit = false; fetchUsers() }
+  } catch (e) { if (e.response) ElMessage.error(e.response.data?.message || '更新失败') }
+  finally { users.editLoading = false }
+}
+
+const handleResetPwd = async () => {
+  try { await pwdFormRef.value.validate()
+    if (users.pwdForm.newPassword !== users.pwdForm.confirmPassword) { ElMessage.error('两次输入的密码不一致'); return }
+    users.pwdLoading = true
+    const r = await adminAPI.resetUserPassword(users.selectedUser.id, users.pwdForm.newPassword)
+    if (r.success) { ElMessage.success('密码重置成功'); users.showPwd = false }
+  } catch (e) { if (e.response) ElMessage.error(e.response.data?.message || '重置失败') }
+  finally { users.pwdLoading = false }
+}
+
+const deleteUser = async (u) => {
+  if (u.id === userStore.user?.id) { ElMessage.warning('不能删除自己的账号'); return }
+  try {
+    await ElMessageBox.confirm(`确定要删除用户 "${u.username}" 吗？此操作不可撤销。`, '确认删除', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    const r = await adminAPI.deleteUser(u.id)
+    if (r.success) { ElMessage.success('用户已删除'); fetchUsers(); loadStats() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('删除失败') }
+}
+
+// ═══════════════════════════════════════
+// 公告管理
+// ═══════════════════════════════════════
+const ann = reactive({
+  loading: false, saving: false, list: [], total: 0, page: 1, pageSize: 10,
+  filterStatus: '', filterType: '',
+  dialogVisible: false, viewVisible: false, dialogMode: 'create', current: null,
+  form: { title: '', content: '', type: 'info', priority: 'normal', publishAt: '', expireAt: '', isSticky: false, isPopup: false },
+  formRules: {
+    title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
+    content: [{ required: true, message: '请输入内容', trigger: 'blur' }],
+    type: [{ required: true, message: '请选择类型', trigger: 'change' }],
+    priority: [{ required: true, message: '请选择优先级', trigger: 'change' }]
+  }
+})
+const annFormRef = ref()
+
+const annTypeColor = (t) => ({ system: 'danger', maintenance: 'warning', feature: 'success', warning: 'warning', info: 'info' })[t] || 'info'
+const annTypeLabel = (t) => ({ system: '系统', maintenance: '维护', feature: '功能', warning: '警告', info: '通知' })[t] || t
+const annStatusColor = (s) => ({ published: 'success', draft: 'warning', archived: 'info' })[s] || 'info'
+const annStatusLabel = (s) => ({ published: '已发布', draft: '草稿', archived: '已归档' })[s] || s
+
+const loadAnnouncements = async () => {
+  ann.loading = true
+  try {
+    const params = { page: ann.page, pageSize: ann.pageSize }
+    if (ann.filterStatus) params.status = ann.filterStatus
+    if (ann.filterType) params.type = ann.filterType
+    const r = await request.get('/announcements/admin', { params })
+    if (r.success) { ann.list = r.data.list; ann.total = r.data.total }
+  } catch { ElMessage.error('加载公告列表失败') }
+  finally { ann.loading = false }
+}
+
+const showAnnCreate = () => {
+  ann.dialogMode = 'create'
+  Object.assign(ann.form, { title: '', content: '', type: 'info', priority: 'normal', publishAt: '', expireAt: '', isSticky: false, isPopup: false })
+  ann.current = null; ann.dialogVisible = true
+}
+const editAnnouncement = (a) => {
+  ann.dialogMode = 'edit'; ann.current = a
+  Object.assign(ann.form, { title: a.title, content: a.content, type: a.type, priority: a.priority, publishAt: a.publishAt, expireAt: a.expireAt, isSticky: a.isSticky, isPopup: a.isPopup })
+  ann.dialogVisible = true
+}
+const viewAnnouncement = (a) => { ann.current = a; ann.viewVisible = true }
+
+const saveAnnouncement = async () => {
+  try { await annFormRef.value.validate(); ann.saving = true
+    const r = ann.dialogMode === 'create'
+      ? await request.post('/announcements', { ...ann.form })
+      : await request.put(`/announcements/${ann.current.id}`, { ...ann.form })
+    if (r.success) { ElMessage.success(ann.dialogMode === 'create' ? '发布成功' : '保存成功'); ann.dialogVisible = false; loadAnnouncements(); loadStats() }
+  } catch { ElMessage.error('保存失败') }
+  finally { ann.saving = false }
+}
+
+const deleteAnnouncement = async (a) => {
+  try {
+    await ElMessageBox.confirm(`确定要删除公告 "${a.title}" 吗？`, '确认删除', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    const r = await request.delete(`/announcements/${a.id}`)
+    if (r.success) { ElMessage.success('删除成功'); loadAnnouncements(); loadStats() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('删除失败') }
+}
+
+// ═══════════════════════════════════════
+// 反馈管理
+// ═══════════════════════════════════════
+const fb = reactive({
+  loading: false, replying: false, list: [], total: 0, page: 1, pageSize: 10,
+  filterType: '', filterStatus: '', search: '',
+  viewVisible: false, replyVisible: false, current: null, unreadCount: 0,
+  replyForm: { adminReply: '', status: 'processing' },
+  replyRules: { adminReply: [{ required: true, message: '请输入回复内容', trigger: 'blur' }], status: [{ required: true, message: '请选择状态', trigger: 'change' }] }
+})
+const replyFormRef = ref()
+
+const fbTypeColor = (t) => ({ bug: 'danger', suggestion: 'success', feature: 'primary', other: 'info' })[t] || 'info'
+const fbTypeLabel = (t) => ({ bug: '缺陷', suggestion: '建议', feature: '需求', other: '其他' })[t] || t
+const fbPriorityColor = (p) => ({ urgent: 'danger', high: 'warning', normal: 'info', low: 'success' })[p] || 'info'
+const fbPriorityLabel = (p) => ({ urgent: '紧急', high: '高', normal: '普通', low: '低' })[p] || p
+const fbStatusColor = (s) => ({ pending: 'warning', processing: 'primary', resolved: 'success', closed: 'info' })[s] || 'info'
+const fbStatusLabel = (s) => ({ pending: '待处理', processing: '处理中', resolved: '已解决', closed: '已关闭' })[s] || s
+
+const loadFeedbacks = async () => {
+  fb.loading = true
+  try {
+    const params = { page: fb.page, pageSize: fb.pageSize }
+    if (fb.filterType) params.type = fb.filterType
+    if (fb.filterStatus) params.status = fb.filterStatus
+    if (fb.search) params.search = fb.search
+    const r = await request.get('/feedback/admin/list', { params })
+    if (r.success) { fb.list = r.data.list; fb.total = r.data.total }
+  } catch { ElMessage.error('加载反馈列表失败') }
+  finally { fb.loading = false }
+}
+
+const loadFeedbackStats = async () => {
+  try { const r = await request.get('/feedback/admin/stats'); if (r.success) fb.unreadCount = r.data.pending || 0 } catch { /* */ }
+}
+
+const viewFeedback = (f) => { fb.current = f; fb.viewVisible = true }
+const openReplyFeedback = (f) => {
+  fb.current = f; fb.replyForm.adminReply = f.adminReply || ''
+  fb.replyForm.status = f.status === 'pending' ? 'processing' : f.status
+  fb.replyVisible = true
+}
+
+const submitReply = async () => {
+  try { await replyFormRef.value.validate(); fb.replying = true
+    const r = await request.put(`/feedback/admin/${fb.current.id}/reply`, fb.replyForm)
+    if (r.success) { ElMessage.success('回复成功'); fb.replyVisible = false; loadFeedbacks(); loadFeedbackStats() }
+  } catch { ElMessage.error('回复失败') }
+  finally { fb.replying = false }
+}
+
+const deleteFeedback = async (f) => {
+  try {
+    await ElMessageBox.confirm(`确定要删除反馈 "${f.title}" 吗？`, '确认删除', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    const r = await request.delete(`/feedback/admin/${f.id}`)
+    if (r.success) { ElMessage.success('删除成功'); loadFeedbacks(); loadFeedbackStats() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('删除失败') }
+}
+
+// ═══════════════════════════════════════
+// 系统设置
+// ═══════════════════════════════════════
+const sys = reactive({
+  infoLoading: false, saveLoading: false, initLoading: false,
+  systemInfo: null, groupedSettings: {}, form: {}, activeSettingsTab: 'system'
+})
+
+const sysCategoryLabel = (c) => ({ system: '通用', user: '用户', security: '安全', trading: '交易', data: '数据', notification: '通知' })[c] || c
+
+const refreshSystemInfo = async () => {
+  sys.infoLoading = true
+  try {
+    const r = await adminAPI.getSystemInfo()
+    if (r.success) {
+      sys.systemInfo = r.data; sys.groupedSettings = r.data.settings
+      Object.keys(r.data.settings).forEach(cat => r.data.settings[cat].forEach(s => { sys.form[s.key] = s.value }))
     }
-  } catch (error) {
-    console.error('加载统计数据失败:', error)
+  } catch { ElMessage.error('加载系统信息失败') }
+  finally { sys.infoLoading = false }
+}
+
+const saveSettings = async () => {
+  try {
+    await ElMessageBox.confirm('确定要保存系统设置吗？部分设置可能需要重启生效。', '确认保存', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    sys.saveLoading = true
+    const r = await adminAPI.updateSystemSettings(sys.form)
+    if (r.success) { ElMessage.success('设置保存成功'); refreshSystemInfo() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('保存失败') }
+  finally { sys.saveLoading = false }
+}
+
+const resetSetting = async (key) => {
+  try {
+    await ElMessageBox.confirm(`确定要将 "${key}" 重置为默认值吗？`, '确认重置', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    const r = await adminAPI.resetSystemSetting(key)
+    if (r.success) { sys.form[key] = r.data.value; ElMessage.success('已重置') }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('重置失败') }
+}
+
+const initializeSettings = async () => {
+  try {
+    await ElMessageBox.confirm('确定要初始化所有默认设置吗？', '确认初始化', { type: 'info', confirmButtonText: '确定', cancelButtonText: '取消' })
+    sys.initLoading = true
+    const r = await adminAPI.initializeSystemSettings()
+    if (r.success) { ElMessage.success('初始化成功'); refreshSystemInfo() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('初始化失败') }
+  finally { sys.initLoading = false }
+}
+
+// ═══════════════════════════════════════
+// K-Line Period Management
+// ═══════════════════════════════════════
+const klinePeriods = ref(['daily'])
+const klinePeriodSaving = ref(false)
+
+const loadKlinePeriods = async () => {
+  try {
+    const r = await request.get('/settings/public/kline.enabled_periods')
+    if (r.success && r.data?.value) {
+      const periods = Array.isArray(r.data.value) ? r.data.value : JSON.parse(r.data.value)
+      if (periods.length > 0) klinePeriods.value = periods
+      // Ensure 'daily' is always included
+      if (!klinePeriods.value.includes('daily')) klinePeriods.value.push('daily')
+    }
+  } catch { /* use default */ }
+}
+
+const saveKlinePeriods = async (val) => {
+  // Ensure 'daily' is always present
+  if (!val.includes('daily')) val.push('daily')
+  klinePeriodSaving.value = true
+  try {
+    await request.put('/settings/kline.enabled_periods', { value: val, type: 'json', category: 'trading', description: 'Allowed K-line periods for frontend display' })
+    ElMessage.success('K线周期设置已保存')
+  } catch { ElMessage.error('保存K线周期设置失败') }
+  finally { klinePeriodSaving.value = false }
+}
+
+// ═══════════════════════════════════════
+// AKShare Version Management
+// ═══════════════════════════════════════
+const loadAKShareStatus = async () => {
+  try {
+    const res = await request.get('/admin/akshare/status')
+    if (res.success) akshareStatus.value = res.data
+  } catch (e) { console.error('Failed to load AKShare status:', e) }
+}
+
+const checkAKShare = async () => {
+  akshareChecking.value = true
+  try {
+    const res = await request.post('/admin/akshare/check')
+    if (res.success) {
+      if (res.data.success) {
+        ElMessage.success(`AKShare已升级到 ${res.data.toVersion}`)
+      } else if (res.data.upToDate) {
+        ElMessage.success('AKShare已是最新版本')
+      } else if (res.data.skipped) {
+        ElMessage.info('检查跳过: ' + res.data.reason)
+      } else {
+        ElMessage.error('升级失败: ' + (res.data.error || '未知错误'))
+      }
+      await loadAKShareStatus()
+    }
+  } catch (e) {
+    ElMessage.error('检查失败: ' + e.message)
+  } finally {
+    akshareChecking.value = false
   }
 }
 
-const refreshLogs = () => {
-  loadLogs()
-  loadStats()
+// ═══════════════════════════════════════
+// 操作日志
+// ═══════════════════════════════════════
+const logs = reactive({
+  loading: false, exportLoading: false, cleanupLoading: false,
+  list: [], total: 0, page: 1, limit: 20, dateRange: [],
+  showDetail: false, showCleanup: false, selected: null,
+  filters: { search: '', action: '', status: '', startDate: '', endDate: '' },
+  cleanupForm: { daysToKeep: 90 }
+})
+
+const logActionType = (a) => ({ login: 'success', logout: 'info', register: 'primary', password_change: 'warning', password_reset_by_admin: 'danger', account_deleted_by_admin: 'danger', profile_update_by_admin: 'warning' })[a] || 'info'
+const logActionText = (a) => ({ login: '登录', logout: '登出', register: '注册', password_change: '修改密码', password_reset_by_admin: '管理员重置密码', account_deleted_by_admin: '管理员删除', profile_update_by_admin: '管理员更新', account_created_by_admin: '管理员创建', system_settings_update: '更新设置', system_setting_reset: '重置设置', system_settings_initialize: '初始化设置' })[a] || a
+const logStatusType = (s) => ({ success: 'success', failed: 'danger', warning: 'warning' })[s] || 'info'
+const logStatusText = (s) => ({ success: '成功', failed: '失败', warning: '警告' })[s] || s
+
+const fetchLogs = async () => {
+  logs.loading = true
+  try {
+    const params = { page: logs.page, limit: logs.limit }
+    if (logs.filters.search) params.search = logs.filters.search
+    if (logs.filters.action) params.action = logs.filters.action
+    if (logs.filters.status) params.status = logs.filters.status
+    if (logs.filters.startDate) params.startDate = logs.filters.startDate
+    if (logs.filters.endDate) params.endDate = logs.filters.endDate
+    const r = await adminAPI.getUserLogs(params)
+    if (r.success) { logs.list = r.data.logs; logs.total = r.data.total }
+  } catch { ElMessage.error('加载日志失败') }
+  finally { logs.loading = false }
 }
+
+const handleLogDateChange = (dates) => {
+  if (dates?.length === 2) { logs.filters.startDate = dates[0]; logs.filters.endDate = dates[1] }
+  else { logs.filters.startDate = ''; logs.filters.endDate = '' }
+  logs.page = 1; fetchLogs()
+}
+
+const viewLogDetail = (l) => { logs.selected = l; logs.showDetail = true }
 
 const exportLogs = async () => {
+  try { logs.exportLoading = true; await adminAPI.exportUserLogs(logs.filters); ElMessage.success('导出成功') }
+  catch { ElMessage.error('导出失败') }
+  finally { logs.exportLoading = false }
+}
+
+const handleCleanup = async () => {
   try {
-    const params = { ...filters }
-    await adminAPI.exportUserLogs(params)
-    ElMessage.success('日志导出成功')
-  } catch (error) {
-    ElMessage.error('导出失败: ' + error.message)
-  }
+    await ElMessageBox.confirm(`确定要删除 ${logs.cleanupForm.daysToKeep} 天前的日志吗？此操作不可撤销。`, '确认清理', { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' })
+    logs.cleanupLoading = true
+    const r = await adminAPI.cleanOldLogs(logs.cleanupForm.daysToKeep)
+    if (r.success) { ElMessage.success(`已清理 ${r.data.deletedCount} 条日志`); logs.showCleanup = false; fetchLogs() }
+  } catch (e) { if (e !== 'cancel') ElMessage.error('清理失败') }
+  finally { logs.cleanupLoading = false }
 }
 
-const handleDateChange = (dates) => {
-  if (dates && dates.length === 2) {
-    filters.startDate = dates[0]
-    filters.endDate = dates[1]
-  } else {
-    filters.startDate = ''
-    filters.endDate = ''
-  }
-  loadLogs()
+// ═══════════════════════════════════════
+// 资金管理
+// ═══════════════════════════════════════
+const fundsData = ref([])
+const fundsLoading = ref(false)
+
+const loadFunds = async () => {
+  fundsLoading.value = true
+  try {
+    const r = await request.get('/admin/funds')
+    if (r.success) fundsData.value = r.data
+  } catch { ElMessage.error('加载资金数据失败') }
+  finally { fundsLoading.value = false }
 }
 
-const handleSizeChange = (size) => {
-  pagination.limit = size
-  pagination.page = 1
-  loadLogs()
+const viewUserTrades = (userId, username) => {
+  tradeFilter.userId = String(userId)
+  tradeFilter.viewingUser = username
+  activeTab.value = 'trades'
+  loadTrades()
 }
 
-const handleCurrentChange = (page) => {
-  pagination.page = page
-  loadLogs()
+// ═══════════════════════════════════════
+// 交易记录
+// ═══════════════════════════════════════
+const tradesData = ref([])
+const tradesLoading = ref(false)
+const tradeTotal = ref(0)
+const tradePage = ref(1)
+const tradePageSize = ref(20)
+const tradeFilter = reactive({
+  userId: '',
+  symbol: '',
+  side: '',
+  status: '',
+  type: '',
+  dateRange: null,
+  viewingUser: ''
+})
+
+const loadTrades = async () => {
+  tradesLoading.value = true
+  try {
+    const params = { page: tradePage.value, pageSize: tradePageSize.value }
+    if (tradeFilter.userId) params.userId = tradeFilter.userId
+    if (tradeFilter.symbol) params.symbol = tradeFilter.symbol
+    if (tradeFilter.side) params.side = tradeFilter.side
+    if (tradeFilter.status) params.status = tradeFilter.status
+    if (tradeFilter.type) params.type = tradeFilter.type
+    if (tradeFilter.dateRange) {
+      params.startDate = tradeFilter.dateRange[0]
+      params.endDate = tradeFilter.dateRange[1]
+    }
+    const r = await request.get('/admin/trades', { params })
+    if (r.success) {
+      tradesData.value = r.data
+      tradeTotal.value = r.total
+    }
+  } catch { ElMessage.error('加载交易记录失败') }
+  finally { tradesLoading.value = false }
 }
 
-const handleSortChange = ({ prop, order }) => {
-  // 实现排序逻辑
-  loadLogs()
+const resetTradeFilter = () => {
+  Object.assign(tradeFilter, { userId: '', symbol: '', side: '', status: '', type: '', dateRange: null, viewingUser: '' })
+  tradePage.value = 1
+  loadTrades()
 }
 
-const viewLogDetails = (log) => {
-  detailDialog.log = log
-  detailDialog.visible = true
+const clearUserFilter = () => {
+  tradeFilter.userId = ''
+  tradeFilter.viewingUser = ''
+  loadTrades()
 }
 
-// 辅助方法
-const getActionText = (action) => {
-  const actionMap = {
-    login: '登录',
-    logout: '退出',
-    register: '注册',
-    password_change: '修改密码',
-    profile_update: '更新资料'
-  }
-  return actionMap[action] || action
-}
-
-const getActionTagType = (action) => {
-  const typeMap = {
-    login: 'success',
-    logout: 'info',
-    register: 'primary',
-    password_change: 'warning'
-  }
-  return typeMap[action] || 'default'
-}
-
-const getStatusText = (status) => {
-  const statusMap = {
-    success: '成功',
-    failed: '失败',
-    warning: '警告'
-  }
-  return statusMap[status] || status
-}
-
-const getStatusTagType = (status) => {
-  const typeMap = {
-    success: 'success',
-    failed: 'danger',
-    warning: 'warning'
-  }
-  return typeMap[status] || 'default'
-}
-
-const formatTime = (timestamp) => {
-  return new Date(timestamp).toLocaleString('zh-CN')
-}
-
-// 生命周期
+// ── 初始化 ──
 onMounted(() => {
-  loadLogs()
   loadStats()
+  loadSystemStatus()
+  loadActivities()
+  fetchUsers()
+  loadAnnouncements()
+  loadFeedbacks()
+  loadFeedbackStats()
+  refreshSystemInfo()
+  fetchLogs()
+  loadKlinePeriods()
+})
+
+// 懒加载资金和交易标签页
+watch(activeTab, (tab) => {
+  if (tab === 'funds' && fundsData.value.length === 0) loadFunds()
+  if (tab === 'trades' && tradesData.value.length === 0) loadTrades()
+  if (tab === 'system') loadAKShareStatus()
 })
 </script>
 
 <style scoped>
-.admin-dashboard {
+.admin-panel {
+  width: 100%;
+}
+
+/* 统计卡片 */
+.stats-row {
+  margin-bottom: 20px;
+}
+.stat-card {
+  text-align: center;
+  cursor: default;
+}
+.stat-card :deep(.el-card__body) {
   padding: 20px;
 }
-
-.dashboard-header {
-  margin-bottom: 30px;
-}
-
-.dashboard-header h1 {
-  margin: 0 0 8px 0;
+.stat-num {
+  font-size: 32px;
+  font-weight: 700;
   color: #303133;
-  font-size: 28px;
+  line-height: 1.2;
 }
-
-.dashboard-header p {
-  margin: 0;
+.stat-label {
+  font-size: 13px;
   color: #909399;
-  font-size: 14px;
+  margin-top: 6px;
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 20px;
-  margin-bottom: 30px;
+/* 标签页 */
+.main-tabs {
+  min-height: 500px;
+}
+.main-tabs :deep(.el-tabs__content) {
+  padding: 16px;
 }
 
-.stat-card {
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
-}
-
-.stat-content {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.stat-icon {
-  width: 60px;
-  height: 60px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #409eff, #67c23a);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 24px;
-}
-
-.stat-info h3 {
-  margin: 0 0 4px 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.stat-info p {
-  margin: 0;
-  font-size: 14px;
-  color: #909399;
-}
-
-.logs-section {
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
-}
-
+/* 区块头部 */
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  font-weight: 600;
 }
 
-.section-header h2 {
-  margin: 0;
+/* 系统状态 */
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.status-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: #fafafa;
+  border-radius: 6px;
+}
+
+/* 最近动态 */
+.activities-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.activity-item {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f5f5f5;
+}
+.activity-item:last-child {
+  border-bottom: none;
+}
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #409eff;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+.activity-text {
+  font-size: 13px;
   color: #303133;
-  font-size: 18px;
+}
+.activity-time {
+  font-size: 12px;
+  color: #909399;
 }
 
-.header-actions {
+/* 工具栏 */
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.toolbar-left {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.toolbar-right {
   display: flex;
   gap: 8px;
 }
 
-.filters {
-  margin-bottom: 20px;
+/* 内联统计 */
+.inline-stats {
+  display: flex;
+  gap: 40px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #ebeef5;
 }
 
-.pagination {
-  margin-top: 20px;
+/* 分页居中 */
+.pagination-center {
   display: flex;
   justify-content: center;
+  margin-top: 16px;
 }
 
-.log-details {
-  max-height: 500px;
-  overflow-y: auto;
+/* 详情视图 */
+.detail-view h3 {
+  margin: 0 0 8px 0;
 }
-
-.user-agent {
-  font-size: 12px;
-  color: #666;
-  word-break: break-all;
+.detail-meta {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: center;
 }
-
-.details-section {
-  margin-top: 20px;
+.meta-time {
+  color: #909399;
+  font-size: 13px;
 }
-
-.details-section h4 {
-  margin: 0 0 10px 0;
-  color: #303133;
-}
-
-.details-json {
-  background: #f5f7fa;
+.detail-pre {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  background: #f8f9fa;
   padding: 12px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: 6px;
+  border-left: 3px solid #409eff;
+  line-height: 1.6;
   color: #606266;
-  max-height: 200px;
+  margin: 8px 0;
+  font-size: 13px;
+  max-height: 300px;
   overflow-y: auto;
+}
+.detail-footer {
+  color: #909399;
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+/* 反馈相关 */
+.admin-reply-box {
+  background: #f0f9ff;
+  border: 1px solid #e1f5fe;
+  border-radius: 6px;
+  padding: 12px;
+  margin-top: 12px;
+}
+.admin-reply-box h4 {
+  margin: 0 0 8px 0;
+  color: #1976d2;
+}
+.reply-pre {
+  border-left-color: #67c23a;
+}
+.reply-meta {
+  color: #909399;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.feedback-summary {
+  background: #f8f9fa;
+  padding: 12px;
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+.feedback-summary h4 {
+  margin: 0 0 6px 0;
+}
+.feedback-summary p {
+  margin: 0;
+  color: #606266;
+  line-height: 1.5;
+}
+
+/* 筛选表单 */
+.filter-form {
+  margin-bottom: 16px;
+}
+.filter-form .el-form-item {
+  margin-bottom: 10px;
+}
+
+/* 响应式 */
+@media (max-width: 768px) {
+  .stats-row .el-col {
+    flex: 0 0 50%;
+    max-width: 50%;
+    margin-bottom: 12px;
+  }
+  .status-grid {
+    grid-template-columns: 1fr;
+  }
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .inline-stats {
+    flex-direction: column;
+    gap: 12px;
+  }
 }
 </style>

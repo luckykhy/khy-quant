@@ -549,9 +549,8 @@ onMounted(() => {
 
 <style scoped>
 .admin-announcements {
-  padding: 20px;
-  max-width: 1400px;
-  margin: 0 auto;
+  padding: var(--content-padding);
+  width: 100%;
 }
 
 .page-header {
@@ -713,7 +712,7 @@ onMounted(() => {
   word-wrap: break-word;
   background: #f8f9fa;
   padding: 15px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border-left: 4px solid #409eff;
   line-height: 1.6;
   color: #606266;

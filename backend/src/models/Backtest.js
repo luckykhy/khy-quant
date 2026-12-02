@@ -1,5 +1,7 @@
 const { DataTypes } = require('sequelize');
 const { sequelize } = require('../config/database');
+const isSqlite = sequelize.getDialect && sequelize.getDialect() === 'sqlite';
+const jsonType = isSqlite ? DataTypes.JSON : DataTypes.JSONB;
 
 const Backtest = sequelize.define('Backtest', {
   id: {
@@ -73,28 +75,46 @@ const Backtest = sequelize.define('Backtest', {
     type: DataTypes.DECIMAL(5, 2),
     comment: '胜率'
   },
-  symbols: {
+  symbols: isSqlite ? {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: '[]',
+    comment: '交易标的（股票代码数组，SQLite 以 JSON 字符串存储）',
+    get() {
+      const raw = this.getDataValue('symbols');
+      if (Array.isArray(raw)) return raw;
+      try {
+        return JSON.parse(raw || '[]');
+      } catch (error) {
+        return [];
+      }
+    },
+    set(value) {
+      const normalized = Array.isArray(value) ? value : [];
+      this.setDataValue('symbols', JSON.stringify(normalized));
+    }
+  } : {
     type: DataTypes.ARRAY(DataTypes.STRING),
     allowNull: false,
     comment: '交易标的（股票代码数组）'
   },
   trades: {
-    type: DataTypes.JSONB,
+    type: jsonType,
     defaultValue: [],
     comment: '交易记录'
   },
   signals: {
-    type: DataTypes.JSONB,
+    type: jsonType,
     defaultValue: [],
     comment: '信号记录'
   },
   parameters: {
-    type: DataTypes.JSONB,
+    type: jsonType,
     defaultValue: {},
     comment: '策略参数'
   },
   results: {
-    type: DataTypes.JSONB,
+    type: jsonType,
     defaultValue: {},
     comment: '回测结果（JSON格式）'
   },

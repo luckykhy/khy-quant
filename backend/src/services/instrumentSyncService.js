@@ -9,57 +9,50 @@ const path = require('path');
 
 class InstrumentSyncService {
   constructor() {
-    this.syncInterval = 5 * 60 * 1000; // 5分钟
-    this.timer = null;
+    this.cronJob = null;
     this.isSyncing = false;
     this.lastSyncTime = null;
     this.syncCount = 0;
     this.newInstrumentsCount = 0;
+    this._todaySynced = false;
   }
 
   /**
-   * 启动定时同步
+   * Start daily cron sync at 09:05 (after market pre-open)
+   * Also runs once on first login of the day via onLogin().
    */
   start() {
-    if (this.timer) {
-      console.log('⚠️  标的同步服务已经在运行中');
-      return;
-    }
+    if (this.cronJob) return;
 
-    console.log('🚀 标的列表自动同步服务已启动');
-    console.log(`⏰ 同步间隔: ${this.syncInterval / 1000 / 60} 分钟`);
-    console.log('💡 提示: 自动同步已启用');
-    console.log('   - 首次同步将在后台异步执行(不阻塞启动)');
-    console.log('   - 之后每5分钟自动同步一次');
-    console.log('   - 数据保存到: PostgreSQL - quant_trading.instruments');
+    const cron = require('node-cron');
+    this.cronJob = cron.schedule('5 9 * * *', () => {
+      this.syncInstruments().catch(err => {
+        console.error('Scheduled instrument sync failed:', err.message);
+      });
+    });
 
-    // ✅ 启用自动同步 - 延迟10秒后在后台执行首次同步
-    // 原因: 避免启动时立即同步导致卡顿,给后端服务足够的启动时间
+    console.log('Instrument sync service started (daily 09:05 + login trigger)');
+
+    // Delayed first sync on boot (30s)
     setTimeout(() => {
-      console.log('🔄 开始首次标的同步(后台执行)...');
-      this.syncInstruments().catch(err => {
-        console.error('❌ 首次同步失败:', err.message);
-      });
-    }, 10000); // 延迟10秒
-
-    // ✅ 启用定时器 - 每5分钟自动同步
-    this.timer = setInterval(() => {
-      this.syncInstruments().catch(err => {
-        console.error('❌ 定时同步失败:', err.message);
-      });
-    }, this.syncInterval);
-
-    console.log('✅ 标的列表自动同步服务已准备就绪(自动模式)');
+      this.syncInstruments().catch(() => {});
+    }, 30000);
   }
 
   /**
-   * 停止定时同步
+   * Called on user login - syncs once per calendar day.
    */
+  async onLogin() {
+    const today = new Date().toDateString();
+    if (this._todaySynced === today) return;
+    this._todaySynced = today;
+    await this.syncInstruments();
+  }
+
   stop() {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-      console.log('⏹️  标的列表自动同步服务已停止');
+    if (this.cronJob) {
+      this.cronJob.stop();
+      this.cronJob = null;
     }
   }
 

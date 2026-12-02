@@ -94,8 +94,8 @@ class InstrumentService {
         symbol,
         name: name || symbol,
         type,
-        market: symbol.startsWith('sh') || symbol.startsWith('6') ? 'SSE' : 'SZSE',
-        category: type === 'index' ? '指数' : type === 'stock' ? 'A股' : '未知',
+        market: type === 'futures' ? 'CFFEX' : (symbol.startsWith('sh') || symbol.startsWith('6') ? 'SSE' : 'SZSE'),
+        category: type === 'index' ? '指数' : type === 'stock' ? 'A股' : type === 'futures' ? '期货' : '未知',
         status: 'active'
       });
       
@@ -141,8 +141,8 @@ class InstrumentService {
               symbol: inst.symbol,
               name: inst.name || inst.symbol,
               type: inst.type || 'unknown',
-              market: inst.symbol.startsWith('sh') || inst.symbol.startsWith('6') ? 'SSE' : 'SZSE',
-              category: inst.category || (inst.type === 'index' ? '指数' : inst.type === 'stock' ? 'A股' : '未知'),
+              market: inst.market || (inst.type === 'futures' ? 'CFFEX' : (inst.symbol.startsWith('sh') || inst.symbol.startsWith('6') ? 'SSE' : 'SZSE')),
+              category: inst.category || (inst.type === 'index' ? '指数' : inst.type === 'stock' ? 'A股' : inst.type === 'futures' ? '期货' : '未知'),
               status: 'active'
             });
             successCount++;
